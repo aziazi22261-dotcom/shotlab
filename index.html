@@ -1,0 +1,1015 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Shot Lab</title>
+<style>
+/* Layout: one column on a phone, each tab is a full-height tool screen; camera and frame canvases run edge to edge inside a 16px gutter */
+:root {
+  --bg: #f3f6f4;
+  --surface: #ffffff;
+  --surface-2: #e7ece9;
+  --fg: #14201b;
+  --muted: #5b6b63;
+  --line: #cfd8d3;
+  --accent: #1d6b47;
+  --accent-fg: #ffffff;
+  --warn: #9a6400;
+  --danger: #b3261e;
+  --mark-scale: #ffd400;
+  --mark-a: #00d1ff;
+  --mark-b: #ff4fa3;
+  --font-ui: -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", system-ui, sans-serif;
+  --font-num: ui-rounded, "SF Pro Rounded", -apple-system, system-ui, sans-serif;
+  --radius: 12px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1513; --surface: #18211d; --surface-2: #222d28; --fg: #e5eee9; --muted: #93a49b;
+    --line: #2e3a34; --accent: #4cc38a; --accent-fg: #06130d; --warn: #f0b545; --danger: #ff6b5e;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1513; --surface: #18211d; --surface-2: #222d28; --fg: #e5eee9; --muted: #93a49b;
+  --line: #2e3a34; --accent: #4cc38a; --accent-fg: #06130d; --warn: #f0b545; --danger: #ff6b5e;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.5 var(--font-ui); -webkit-text-size-adjust: 100%; }
+body { padding: env(safe-area-inset-top, 0px) 0 calc(72px + env(safe-area-inset-bottom, 0px)); }
+[hidden] { display: none !important; }
+h1, h2, h3 { margin: 0; text-wrap: balance; }
+h2 { font-size: 18px; }
+h3 { font-size: 15px; }
+.wrap { padding-inline: 16px; padding-block: 12px; display: grid; gap: 14px; max-width: 900px; margin: 0 auto; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.row > .grow { flex: 1 1 140px; min-width: 0; }
+
+/* tab bar */
+nav.tabs {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: grid; grid-template-columns: repeat(3, 1fr);
+  background: var(--surface); border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+nav.tabs button {
+  appearance: none; border: 0; background: none; color: var(--muted);
+  font: 600 12px/1.2 var(--font-ui); padding: 10px 4px 12px; display: grid; justify-items: center; gap: 4px;
+}
+nav.tabs button svg { width: 24px; height: 24px; }
+nav.tabs button[aria-selected="true"] { color: var(--accent); }
+
+/* controls */
+button.btn, label.btn {
+  appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--fg);
+  font: 600 15px/1 var(--font-ui); padding: 12px 14px; border-radius: 10px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
+}
+button.btn.primary, label.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+button.btn.danger { color: var(--danger); }
+button.btn.active { background: var(--danger); border-color: var(--danger); color: #fff; }
+button.btn:disabled { opacity: .45; }
+button.btn:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+select, input[type="number"] {
+  font: 15px var(--font-ui); color: var(--fg); background: var(--surface); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px; min-height: 44px;
+}
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+.field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: grid; gap: 10px; }
+
+/* camera */
+.stage { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; aspect-ratio: 16 / 9; max-width: 100%; }
+.stage video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.stage .hud {
+  position: absolute; left: 8px; top: 8px; right: 8px; display: flex; justify-content: space-between; gap: 8px;
+  color: #fff; font: 600 12px/1.3 var(--font-num); font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.stage .hud span { background: rgba(0,0,0,.55); padding: 4px 8px; border-radius: 6px; }
+.stage .rec { position: absolute; right: 10px; bottom: 10px; width: 14px; height: 14px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 4px rgba(255,59,48,.3); }
+.stage .empty { position: absolute; inset: 0; display: grid; place-items: center; color: #cfd8d3; text-align: center; padding: 16px; font-size: 14px; }
+.meter { position: relative; height: 10px; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.meter i { position: absolute; inset: 0 auto 0 0; background: var(--accent); width: 0; }
+.meter i.hot { background: var(--warn); }
+.meter b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--danger); }
+
+/* frame viewer */
+.viewer { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; touch-action: pan-y; }
+.viewer canvas { display: block; width: 100%; height: auto; }
+.viewer.measuring { touch-action: none; }
+.loupe {
+  position: fixed; width: 132px; height: 132px; border-radius: 50%; border: 3px solid #fff;
+  box-shadow: 0 4px 18px rgba(0,0,0,.5); pointer-events: none; z-index: 30; background: #000;
+}
+.step-hint { font-weight: 600; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font: 600 13px/1 var(--font-ui); padding: 9px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); min-height: 36px; }
+.chip.on { border-color: var(--accent); color: var(--accent); }
+.chip .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+.chip.done::after { content: " ✓"; }
+
+/* results */
+.stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 620px) { .stats { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.stat { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 2px; }
+.stat .k { font-size: 12px; color: var(--muted); letter-spacing: .02em; }
+.stat .v { font: 700 26px/1.1 var(--font-num); font-variant-numeric: tabular-nums; }
+.stat .v small { font-size: 13px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+.stat .s { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.flight { width: 100%; height: 160px; display: block; }
+.note { font-size: 13px; color: var(--muted); }
+.warn { color: var(--warn); font-size: 13px; }
+
+/* history */
+.club-summary { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.club-summary div { padding: 8px 10px; border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+.club-summary b { font: 700 18px var(--font-num); font-variant-numeric: tabular-nums; display: block; }
+.shot-list { display: grid; gap: 8px; }
+.shot {
+  display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  padding: 8px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line);
+  text-align: left; color: var(--fg); font: inherit; width: 100%;
+}
+.shot img { width: 112px; height: 63px; object-fit: cover; border-radius: 8px; background: #000; display: block; }
+.shot .meta { min-width: 0; display: grid; gap: 2px; }
+.shot .meta b { font-size: 15px; }
+.shot .vals { font: 600 14px/1.35 var(--font-num); font-variant-numeric: tabular-nums; text-align: right; }
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  background: var(--fg); color: var(--bg); padding: 10px 16px; border-radius: 999px; font-weight: 600; z-index: 40; max-width: calc(100% - 32px);
+}
+.progress { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.progress i { display: block; height: 100%; width: 0; background: var(--accent); }
+details summary { cursor: pointer; font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) { .meter i { transition: width 60ms linear; } }
+</style>
+
+
+<!-- ============ 撮影 ============ -->
+<section id="view-live" class="wrap">
+  <div class="stage" id="stage">
+    <video id="liveVideo" playsinline muted autoplay></video>
+    <div class="empty" id="liveEmpty">iPhoneを三脚に固定し、ボールを真横（飛球線と直角）から撮れる位置に置いてください。<br>横向きにすると広く撮れます。</div>
+    <div class="hud" id="liveHud" hidden><span id="hudFormat">—</span><span id="hudShots">0球</span></div>
+    <div class="rec" id="recDot" hidden></div>
+  </div>
+
+  <div class="row">
+    <button class="btn primary grow" id="btnCamera">カメラを開始</button>
+    <button class="btn grow" id="btnArm" disabled>打球の自動記録 オフ</button>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <label class="field grow">番手
+        <select id="clubSelect"></select>
+      </label>
+      <button class="btn grow" id="btnManual" disabled>今の瞬間を記録</button>
+    </div>
+    <div class="field">マイク入力（赤線を超える音を打球とみなします）
+      <div class="meter" id="meter"><i id="meterBar"></i><b id="meterThresh"></b></div>
+    </div>
+    <label class="field">検出感度 <span class="num" id="threshLabel">-18 dB</span>
+      <input type="range" id="threshRange" min="-40" max="-3" step="1" value="-18">
+    </label>
+    <p class="note" id="liveNote">ブラウザのカメラは最大60fps前後です。初速を正確に測るなら「動画」タブで、iPhoneのカメラアプリの<b>スロー（240fps）</b>で撮った動画を読み込んでください。</p>
+  </div>
+</section>
+
+<!-- ============ 動画を読み込む ============ -->
+<section id="view-import" class="wrap" hidden>
+  <div class="panel">
+    <h2>スロー動画から計測</h2>
+    <p class="note">カメラアプリの「スロー」で、ボールの真横から撮影します。写真ライブラリから動画を選び、インパクトの少し前まで送ってから「この前後を切り出す」を押してください。</p>
+    <label class="btn primary" for="fileInput">動画を選ぶ</label>
+    <input type="file" id="fileInput" accept="video/*" hidden>
+  </div>
+  <div id="importWork" hidden>
+    <div class="wrap" style="padding:0">
+      <div class="stage"><video id="fileVideo" playsinline muted preload="auto"></video></div>
+      <input type="range" id="fileScrub" min="0" max="1000" value="0" aria-label="再生位置">
+      <div class="row">
+        <button class="btn" id="fileBack">◀ 少し戻す</button>
+        <button class="btn" id="fileFwd">少し進める ▶</button>
+        <span class="num small muted" id="fileTime">0.000 s</span>
+      </div>
+      <div class="panel">
+        <label class="field">この動画の時間の流れ
+          <select id="speedSelect">
+            <option value="8">スロー 1/8（240fpsで撮影）</option>
+            <option value="4">スロー 1/4（120fpsで撮影）</option>
+            <option value="1">等倍（通常の動画）</option>
+          </select>
+        </label>
+        <p class="note">写真アプリのスロー動画は、スロー部分が引き伸ばされた状態で読み込まれます。240fpsで撮ったなら 1/8 を選んでください。</p>
+        <div class="row">
+          <label class="field grow">番手 <select id="importClub"></select></label>
+          <button class="btn primary grow" id="btnExtract">この前後を切り出す</button>
+        </div>
+        <div class="progress" id="extractProgress" hidden><i></i></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 履歴 ============ -->
+<section id="view-history" class="wrap" hidden>
+  <h2>ショット履歴</h2>
+  <div class="club-summary" id="clubSummary"></div>
+  <div class="shot-list" id="shotList"></div>
+  <p class="muted" id="historyEmpty" hidden>まだショットがありません。「撮影」で自動記録するか、「動画」でスロー動画を読み込んでください。</p>
+</section>
+
+<!-- ============ 解析 ============ -->
+<section id="view-analysis" class="wrap" hidden>
+  <div class="row">
+    <button class="btn" id="btnBack">← 履歴</button>
+    <h2 class="grow" id="anaTitle">ショット</h2>
+    <button class="btn danger" id="btnDelete">削除</button>
+  </div>
+
+  <div class="viewer" id="viewer"><canvas id="frameCanvas" width="640" height="360"></canvas></div>
+  <input type="range" id="frameRange" min="0" max="0" value="0" aria-label="コマ">
+  <div class="row">
+    <button class="btn" id="framePrev" aria-label="前のコマ">◀</button>
+    <button class="btn" id="frameNext" aria-label="次のコマ">▶</button>
+    <button class="btn" id="btnSetImpact">このコマをインパクトに</button>
+    <span class="num small" id="frameLabel">—</span>
+  </div>
+
+  <div class="panel">
+    <div class="step-hint" id="stepHint">計測する項目を選び、画像をタップしてください。指を離した位置で確定します。</div>
+    <div class="chips" id="markChips">
+      <button class="chip" data-mark="scale1"><span class="dot" style="background:var(--mark-scale)"></span>基準 始点</button>
+      <button class="chip" data-mark="scale2"><span class="dot" style="background:var(--mark-scale)"></span>基準 終点</button>
+      <button class="chip" data-mark="ballA"><span class="dot" style="background:var(--mark-a)"></span>ボール 1</button>
+      <button class="chip" data-mark="ballB"><span class="dot" style="background:var(--mark-b)"></span>ボール 2</button>
+    </div>
+    <div class="row">
+      <label class="field grow">基準の長さ (cm)
+        <input type="number" id="scaleLen" inputmode="decimal" min="1" step="0.1" value="100">
+      </label>
+      <label class="field grow">番手 <select id="anaClub"></select></label>
+      <label class="field grow">スピン量 (rpm)
+        <input type="number" id="spinInput" inputmode="numeric" min="500" step="100">
+      </label>
+    </div>
+    <details>
+      <summary>測り方</summary>
+      <ol class="note">
+        <li><b>基準</b>：長さがわかるものの両端をタップします（例：地面に置いた1mのアライメントスティック、2本のティーの間隔）。カメラを動かさなければ次のショットにも引き継がれます。</li>
+        <li><b>ボール 1</b>：インパクト直後、ボールが最初に写っているコマでボールの中心をタップします。</li>
+        <li><b>ボール 2</b>：数コマ後、まだ画面内にあるボールの中心をタップします。離れたコマほど精度が上がります。</li>
+        <li>スピン量は番手の目安が入っています。わかる場合は書き換えてください。キャリーの推定に使います。</li>
+      </ol>
+    </details>
+  </div>
+
+  <div class="panel">
+    <h3>結果</h3>
+    <div class="stats">
+      <div class="stat"><span class="k">ボール初速</span><span class="v num" id="rBall">—</span><span class="s" id="rBallSub"></span></div>
+      <div class="stat"><span class="k">打ち出し角</span><span class="v num" id="rLaunch">—</span><span class="s">上下方向</span></div>
+      <div class="stat"><span class="k">ヘッドスピード（推定）</span><span class="v num" id="rHead">—</span><span class="s" id="rHeadSub"></span></div>
+      <div class="stat"><span class="k">キャリー（推定）</span><span class="v num" id="rCarry">—</span><span class="s" id="rCarrySub"></span></div>
+    </div>
+    <canvas class="flight" id="flightCanvas" aria-label="推定弾道"></canvas>
+    <p class="warn" id="anaWarn" hidden></p>
+    <p class="note">ボールがカメラと平行な面を飛んだと仮定しています。左右の打ち出し方向は真横からの映像では測れません。キャリーは初速・打ち出し角・スピン量から計算した無風・平地での値です。</p>
+  </div>
+</section>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-view="live" aria-selected="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8a2 2 0 0 1 2-2h2l1.5-2h7L17 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="4"/></svg>撮影</button>
+  <button role="tab" data-view="import" aria-selected="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg>動画</button>
+  <button role="tab" data-view="history" aria-selected="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h10"/></svg>履歴</button>
+</nav>
+<div class="toast" id="toast" hidden></div>
+<div class="loupe" id="loupe" hidden><canvas id="loupeCanvas" width="132" height="132"></canvas></div>
+
+<script>
+'use strict';
+
+/* ================= 共通 ================= */
+const $ = (id) => document.getElementById(id);
+const CLUBS = [
+  // 名前, ミート率の目安, スピン量の目安(rpm)
+  ['Dr', 1.48, 2700], ['3W', 1.46, 3600], ['5W', 1.44, 4300], ['UT', 1.40, 4600],
+  ['5I', 1.38, 5300], ['6I', 1.36, 6200], ['7I', 1.33, 7000], ['8I', 1.31, 7900],
+  ['9I', 1.28, 8600], ['PW', 1.23, 9300], ['AW', 1.20, 10000], ['SW', 1.15, 10500],
+].map(([name, smash, spin]) => ({ name, smash, spin }));
+const clubInfo = (name) => CLUBS.find(c => c.name === name) || CLUBS[6];
+const YD = 0.9144;
+
+function fillClubSelect(sel, value) {
+  sel.innerHTML = CLUBS.map(c => `<option value="${c.name}">${c.name}</option>`).join('');
+  sel.value = value;
+}
+function store(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} }
+function load(key, def) { try { const v = localStorage.getItem(key); return v == null ? def : JSON.parse(v); } catch (e) { return def; } }
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+}
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+/* ================= 保存（IndexedDB） ================= */
+const DB = {
+  db: null,
+  open() {
+    if (this.db) return Promise.resolve(this.db);
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('shotlab', 1);
+      r.onupgradeneeded = () => {
+        r.result.createObjectStore('shots', { keyPath: 'id' });
+        r.result.createObjectStore('frames', { keyPath: 'id' });
+      };
+      r.onsuccess = () => { this.db = r.result; res(this.db); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  async tx(stores, mode, fn) {
+    const db = await this.open();
+    return new Promise((res, rej) => {
+      const t = db.transaction(stores, mode);
+      let out;
+      Promise.resolve(fn(t)).then(v => { out = v; });
+      t.oncomplete = () => res(out);
+      t.onerror = () => rej(t.error);
+      t.onabort = () => rej(t.error);
+    });
+  },
+  req(r) { return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); },
+  saveShot(shot, frames) {
+    return this.tx(['shots', 'frames'], 'readwrite', t => {
+      t.objectStore('shots').put(shot);
+      if (frames) t.objectStore('frames').put({ id: shot.id, blobs: frames.blobs, times: frames.times });
+    });
+  },
+  updateShot(shot) { return this.tx(['shots'], 'readwrite', t => { t.objectStore('shots').put(shot); }); },
+  async listShots() {
+    let all = [];
+    await this.tx(['shots'], 'readonly', async t => { all = await this.req(t.objectStore('shots').getAll()); });
+    return all.sort((a, b) => b.date - a.date);
+  },
+  async getFrames(id) {
+    let f;
+    await this.tx(['frames'], 'readonly', async t => { f = await this.req(t.objectStore('frames').get(id)); });
+    return f;
+  },
+  deleteShot(id) {
+    return this.tx(['shots', 'frames'], 'readwrite', t => {
+      t.objectStore('shots').delete(id); t.objectStore('frames').delete(id);
+    });
+  },
+};
+
+/* ================= 打球音の検出（ネイティブ版 ImpactDetector と同じ処理） ================= */
+class ImpactDetector {
+  constructor(sampleRate) {
+    this.sampleRate = sampleRate;
+    this.thresholdDB = -18; this.ratio = 30; this.refractory = 1.5; this.win = 64;
+    this.bg = 1e-6; this.last = -Infinity;
+  }
+  process(x, t0) {
+    const ev = [];
+    for (let i = 0; i < x.length; i += this.win) {
+      const end = Math.min(i + this.win, x.length);
+      let peak = 0, sum = 0;
+      for (let j = i; j < end; j++) { const v = Math.abs(x[j]); if (v > peak) peak = v; sum += v * v; }
+      const ms = sum / (end - i);
+      const db = 20 * Math.log10(Math.max(peak, 1e-9));
+      const wt = t0 + i / this.sampleRate;
+      if (db > this.thresholdDB && ms > this.bg * this.ratio && wt - this.last > this.refractory) {
+        let on = i;
+        for (let j = i; j < end; j++) if (Math.abs(x[j]) >= peak * 0.5) { on = j; break; }
+        const t = t0 + on / this.sampleRate;
+        ev.push({ time: t, peakDB: db }); this.last = t;
+      } else if (wt - this.last > 0.3) {
+        this.bg = Math.max(this.bg * 0.995 + ms * 0.005, 1e-8);
+      }
+    }
+    return ev;
+  }
+}
+
+/* ================= 弾道計算 =================
+   抗力 Cd = 0.16 + 0.30·S、揚力 Cl = 0.30·S^0.4（S = 回転数×半径 / 速度）、スピンは毎秒4%減衰。
+   PGAツアー平均（TrackMan）の Dr / 3W / 5I / 7I / PW のキャリーと約2%以内で一致するよう係数を合わせています。 */
+function simulateFlight(v0, launchDeg, rpm) {
+  const rho = 1.204, r = 0.02135, m = 0.04593, g = 9.81;
+  const k = 0.5 * rho * Math.PI * r * r / m;
+  let x = 0, y = 0, vx = v0 * Math.cos(launchDeg * Math.PI / 180), vy = v0 * Math.sin(launchDeg * Math.PI / 180);
+  let w = rpm * 2 * Math.PI / 60, t = 0, apex = 0;
+  const dt = 0.002, pts = [[0, 0]];
+  while (t < 20) {
+    const v = Math.hypot(vx, vy), S = r * w / v;
+    const cd = 0.16 + 0.30 * S, cl = S > 0 ? 0.30 * Math.pow(S, 0.4) : 0;
+    const ax = -k * v * (cd * vx + cl * vy), ay = -g + k * v * (cl * vx - cd * vy);
+    vx += ax * dt; vy += ay * dt;
+    const nx = x + vx * dt, ny = y + vy * dt;
+    w *= 1 - 0.04 * dt; t += dt;
+    if (ny < 0) { const c = x + (nx - x) * (y / (y - ny)); pts.push([c, 0]); return { carry: c, apex, time: t, pts }; }
+    x = nx; y = ny; apex = Math.max(apex, y);
+    if (pts.length < 2000 && Math.round(t / dt) % 10 === 0) pts.push([x, y]);
+  }
+  return { carry: x, apex, time: t, pts };
+}
+
+/* ================= タブ ================= */
+const views = { live: $('view-live'), import: $('view-import'), history: $('view-history'), analysis: $('view-analysis') };
+function show(name) {
+  for (const [k, el] of Object.entries(views)) el.hidden = k !== name;
+  document.querySelectorAll('nav.tabs button').forEach(b => {
+    b.setAttribute('aria-selected', String(b.dataset.view === name || (name === 'analysis' && b.dataset.view === 'history')));
+  });
+  if (name === 'history') renderHistory();
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll('nav.tabs button').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+
+/* ================= ライブ撮影 ================= */
+const Live = {
+  stream: null, video: $('liveVideo'), audioCtx: null, detector: null, armed: false,
+  ring: [], ringHead: 0, ringCount: 0, fw: 640, fh: 360, fpsEst: 0, lastT: 0,
+  pending: null, savedCount: 0, wakeLock: null,
+  PRE: 0.8, POST: 0.8, VIDEO_LAG: 0.05,
+
+  async start() {
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 240 } },
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+      });
+    } catch (e) {
+      toast(e.name === 'NotAllowedError' ? 'カメラとマイクを許可してください（設定 > Safari > カメラ/マイク）' : 'カメラを開始できません: ' + e.message);
+      return;
+    }
+    const vt = this.stream.getVideoTracks()[0];
+    try { await vt.applyConstraints({ frameRate: { ideal: 240 } }); } catch (e) {}
+    this.video.srcObject = this.stream;
+    await this.video.play().catch(() => {});
+    const st = vt.getSettings();
+    const fps = st.frameRate || 30;
+    this.fw = fps > 60 ? 480 : 640;
+    this.fh = Math.round(this.fw * (st.height || 720) / (st.width || 1280));
+    this.allocRing(Math.min(150, Math.ceil(fps * (this.PRE + this.POST + 0.6))));
+    $('hudFormat').textContent = `${st.width || '?'}×${st.height || '?'} 設定${Math.round(fps)}fps`;
+    $('liveEmpty').hidden = true; $('liveHud').hidden = false;
+    $('btnCamera').textContent = 'カメラを停止';
+    $('btnArm').disabled = false;
+    this.startAudio();
+    this.loop();
+    try { this.wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  },
+
+  stop() {
+    this.setArmed(false);
+    this.stream?.getTracks().forEach(t => t.stop());
+    this.stream = null; this.video.srcObject = null;
+    this.audioCtx?.close(); this.audioCtx = null;
+    this.ring = []; this.ringCount = 0;
+    this.wakeLock?.release?.(); this.wakeLock = null;
+    $('liveEmpty').hidden = false; $('liveHud').hidden = true;
+    $('btnCamera').textContent = 'カメラを開始';
+    $('btnArm').disabled = true;
+  },
+
+  allocRing(n) {
+    this.ring = Array.from({ length: n }, () => {
+      const c = document.createElement('canvas'); c.width = this.fw; c.height = this.fh;
+      return { c, ctx: c.getContext('2d', { alpha: false }), t: 0, mt: 0 };
+    });
+    this.ringHead = 0; this.ringCount = 0;
+  },
+
+  loop() {
+    const v = this.video;
+    const onFrame = (now, meta) => {
+      if (!this.stream) return;
+      const t = ((meta && (meta.captureTime || meta.presentationTime)) || now) / 1000;
+      const mt = meta && meta.mediaTime ? meta.mediaTime : t;
+      if (t !== this.lastT) {
+        if (this.lastT) {
+          const dt = t - this.lastT;
+          if (dt > 0 && dt < 0.5) this.fpsEst = this.fpsEst ? this.fpsEst * 0.9 + (1 / dt) * 0.1 : 1 / dt;
+        }
+        this.lastT = t;
+        this.push(t, mt);
+      }
+      next();
+    };
+    const next = () => {
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(onFrame);
+      else requestAnimationFrame(now => onFrame(now, null));
+    };
+    next();
+  },
+
+  push(t, mt) {
+    if (!this.ring.length || this.video.readyState < 2) return;
+    const slot = this.ring[this.ringHead];
+    slot.ctx.drawImage(this.video, 0, 0, this.fw, this.fh);
+    slot.t = t; slot.mt = mt;
+    this.ringHead = (this.ringHead + 1) % this.ring.length;
+    this.ringCount = Math.min(this.ringCount + 1, this.ring.length);
+    if (this.pending && t >= this.pending.T + this.VIDEO_LAG + this.POST) {
+      const p = this.pending; this.pending = null; this.finalize(p);
+    }
+    if ((Math.round(t * 2) & 1) !== this._hudTick) {
+      this._hudTick = Math.round(t * 2) & 1;
+      $('hudFormat').textContent = `${this.fw}×${this.fh} 実測${Math.round(this.fpsEst)}fps`;
+    }
+  },
+
+  startAudio() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = this.audioCtx = new Ctx();
+    ctx.resume();
+    const src = ctx.createMediaStreamSource(this.stream);
+    const proc = ctx.createScriptProcessor(1024, 1, 1);
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+    this.detector = new ImpactDetector(ctx.sampleRate);
+    this.detector.thresholdDB = Number($('threshRange').value);
+    let lastMeter = 0;
+    proc.onaudioprocess = (e) => {
+      const x = e.inputBuffer.getChannelData(0);
+      const now = performance.now() / 1000;
+      const t0 = now - x.length / ctx.sampleRate;
+      if (now - lastMeter > 0.05) {
+        lastMeter = now;
+        let p = 0; for (let i = 0; i < x.length; i++) p = Math.max(p, Math.abs(x[i]));
+        updateMeter(20 * Math.log10(Math.max(p, 1e-9)));
+      }
+      if (!this.armed) return;
+      for (const ev of this.detector.process(x, t0)) this.trigger(ev.time, ev.peakDB);
+    };
+  },
+
+  setArmed(on) {
+    this.armed = on;
+    if (this.detector) { this.detector.bg = 1e-6; this.detector.last = -Infinity; }
+    const b = $('btnArm');
+    b.textContent = on ? '打球の自動記録 オン' : '打球の自動記録 オフ';
+    b.classList.toggle('active', on);
+    $('recDot').hidden = !on;
+    $('btnManual').disabled = !on;
+  },
+
+  trigger(T, peakDB) {
+    if (this.pending || !this.ring.length) return;
+    this.pending = { T, peakDB, club: $('clubSelect').value };
+  },
+
+  manual() { this.trigger(performance.now() / 1000 - this.VIDEO_LAG, null); },
+
+  async finalize(p) {
+    // 古い順に並べ、インパクト前後のコマだけを取り出す
+    const n = this.ring.length, frames = [];
+    for (let i = 0; i < this.ringCount; i++) {
+      const s = this.ring[(this.ringHead - this.ringCount + i + n) % n];
+      if (s.t >= p.T + this.VIDEO_LAG - this.PRE && s.t <= p.T + this.VIDEO_LAG + this.POST) frames.push(s);
+    }
+    if (frames.length < 3) { toast('映像が足りず記録できませんでした'); return; }
+    // toBlob は呼んだ時点の内容を保存するので、リングが上書きされる前に全部呼ぶ
+    const blobs = await Promise.all(frames.map(s => new Promise(r => s.c.toBlob(r, 'image/jpeg', 0.85))));
+    const useMT = frames.every((s, i) => i === 0 || s.mt > frames[i - 1].mt);
+    const base = useMT ? frames[0].mt : frames[0].t;
+    const times = frames.map(s => (useMT ? s.mt : s.t) - base);
+    let impactIndex = 0, best = Infinity;
+    frames.forEach((s, i) => { const d = Math.abs(s.t - (p.T + this.VIDEO_LAG)); if (d < best) { best = d; impactIndex = i; } });
+    const shot = newShot({
+      club: p.club, source: 'live', peakDB: p.peakDB, w: this.fw, h: this.fh,
+      fps: frames.length / Math.max(times[times.length - 1], 1e-3), impactIndex, thumb: blobs[impactIndex],
+    });
+    await DB.saveShot(shot, { blobs, times });
+    this.savedCount++;
+    $('hudShots').textContent = `${this.savedCount}球`;
+    navigator.vibrate?.(60);
+    toast(`${p.club} を記録しました（履歴で計測できます）`);
+  },
+};
+
+function updateMeter(db) {
+  const pct = (v) => Math.min(100, Math.max(0, (v + 60) / 60 * 100));
+  const bar = $('meterBar');
+  bar.style.width = pct(db) + '%';
+  bar.classList.toggle('hot', db > Number($('threshRange').value));
+}
+function updateThresh() {
+  const v = Number($('threshRange').value);
+  $('threshLabel').textContent = `${v} dB`;
+  $('meterThresh').style.left = `calc(${Math.min(100, Math.max(0, (v + 60) / 60 * 100))}% - 1px)`;
+  if (Live.detector) Live.detector.thresholdDB = v;
+  store('thresh', v);
+}
+
+$('btnCamera').addEventListener('click', () => Live.stream ? Live.stop() : Live.start());
+$('btnArm').addEventListener('click', () => Live.setArmed(!Live.armed));
+$('btnManual').addEventListener('click', () => Live.manual());
+$('threshRange').addEventListener('input', updateThresh);
+$('clubSelect').addEventListener('change', e => store('club', e.target.value));
+document.addEventListener('visibilitychange', () => { if (document.hidden && Live.stream) Live.stop(); });
+
+/* ================= ショット ================= */
+function defaultScale(w) {
+  const s = load('scale', null);
+  return s && s.w === w ? { p1: s.p1, p2: s.p2, lenCm: s.lenCm } : null;
+}
+function newShot({ club, source, peakDB, w, h, fps, impactIndex, thumb }) {
+  const sc = defaultScale(w);
+  return {
+    id: uid(), date: Date.now(), club, source, peakDB, w, h, fps, impactIndex, thumb,
+    marks: { scale1: sc ? sc.p1 : null, scale2: sc ? sc.p2 : null, ballA: null, ballB: null },
+    scaleLenCm: sc ? sc.lenCm : 100, spin: clubInfo(club).spin, result: null,
+  };
+}
+
+/* ================= 動画の読み込み ================= */
+const Imp = {
+  video: $('fileVideo'), url: null,
+  load(file) {
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.url = URL.createObjectURL(file);
+    this.video.src = this.url;
+    this.video.load();
+    $('importWork').hidden = false;
+    // iOS は一度再生しないとコマを描画しないことがあるので、再生してすぐ止める
+    this.video.play().then(() => this.video.pause()).catch(() => {});
+    this.video.addEventListener('loadedmetadata', () => { this.video.currentTime = 0.001; this.sync(); }, { once: true });
+  },
+  sync() {
+    const v = this.video;
+    $('fileScrub').value = v.duration ? Math.round(v.currentTime / v.duration * 1000) : 0;
+    $('fileTime').textContent = `${v.currentTime.toFixed(3)} s`;
+  },
+  // シークして、実際に表示されたコマの時刻を返す。exact=false はコマ時刻が取れなかった（要求した時刻で代用）
+  seekFrame(t) {
+    const v = this.video;
+    return new Promise(res => {
+      let done = false;
+      const finish = (mt, exact) => { if (!done) { done = true; res({ mt, exact }); } };
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback((now, meta) => finish(meta.mediaTime, true));
+      v.addEventListener('seeked', () => setTimeout(() => finish(v.currentTime, false), 150), { once: true });
+      v.currentTime = Math.max(0, Math.min(t, v.duration - 0.001));
+    });
+  },
+  // 小さく縮小した画像の差分。コマ時刻が取れないときの重複コマ判定に使う
+  signature(ctx) {
+    const d = ctx.getImageData(0, 0, 32, 18).data, out = new Uint8Array(32 * 18);
+    for (let i = 0; i < out.length; i++) out[i] = (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3;
+    return out;
+  },
+  sameFrame(a, b) {
+    if (!a || !b) return false;
+    let sum = 0; for (let i = 0; i < a.length; i++) sum += Math.abs(a[i] - b[i]);
+    return sum / a.length < 0.5;
+  },
+  async extract() {
+    const v = this.video;
+    if (!v.duration) return;
+    const factor = Number($('speedSelect').value);      // 1/8 スローなら 8
+    const realPre = 0.25, realPost = 0.35;               // 実時間で前0.25秒〜後0.35秒
+    const center = v.currentTime;
+    const start = Math.max(0, center - realPre * factor), end = Math.min(v.duration, center + realPost * factor);
+    const w = Math.min(960, v.videoWidth), h = Math.round(w * v.videoHeight / v.videoWidth);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    const prog = $('extractProgress'); prog.hidden = false;
+    $('btnExtract').disabled = true;
+
+    const tiny = document.createElement('canvas'); tiny.width = 32; tiny.height = 18;
+    const tctx = tiny.getContext('2d', { willReadFrequently: true });
+    const blobs = [], fileTimes = [];
+    // コマ間隔の半分ずつ進め、同じコマなら少しだけ進めて次のコマを探す（コマ飛ばしを防ぐ）
+    let t = start, last = -1, lastSig = null, interval = 1 / 240;
+    while (t <= end && blobs.length < 160) {
+      const { mt, exact } = await this.seekFrame(t);
+      tctx.drawImage(v, 0, 0, 32, 18);
+      const sig = this.signature(tctx);
+      const isNew = exact ? mt > last + 1e-4 : !this.sameFrame(sig, lastSig);
+      if (isNew) {
+        ctx.drawImage(v, 0, 0, w, h);
+        blobs.push(await new Promise(r => c.toBlob(r, 'image/jpeg', 0.88)));
+        fileTimes.push(mt);
+        if (exact && last >= 0) interval = Math.min(1 / 15, Math.max(1 / 960, mt - last));
+        last = mt; lastSig = sig;
+        t = Math.max(t, mt) + interval / 2;
+      } else {
+        t += Math.max(1 / 960, interval / 4);
+      }
+      prog.firstElementChild.style.width = `${Math.min(100, (t - start) / (end - start) * 100)}%`;
+    }
+    prog.hidden = true; $('btnExtract').disabled = false;
+    if (blobs.length < 3) { toast('コマを取り出せませんでした'); return; }
+
+    const times = fileTimes.map(ft => (ft - fileTimes[0]) / factor);
+    let impactIndex = 0, best = Infinity;
+    fileTimes.forEach((ft, i) => { const d = Math.abs(ft - center); if (d < best) { best = d; impactIndex = i; } });
+    const club = $('importClub').value;
+    const shot = newShot({
+      club, source: 'video', peakDB: null, w, h,
+      fps: (times.length - 1) / Math.max(times[times.length - 1], 1e-3), impactIndex, thumb: blobs[impactIndex],
+    });
+    shot.speedFactor = factor;
+    await DB.saveShot(shot, { blobs, times });
+    toast(`${blobs.length}コマを切り出しました`);
+    Ana.open(shot);
+  },
+};
+$('fileInput').addEventListener('change', e => { const f = e.target.files[0]; if (f) Imp.load(f); e.target.value = ''; });
+$('fileScrub').addEventListener('input', e => {
+  const v = Imp.video; if (!v.duration) return;
+  v.currentTime = e.target.value / 1000 * v.duration; $('fileTime').textContent = `${v.currentTime.toFixed(3)} s`;
+});
+$('fileBack').addEventListener('click', () => { Imp.video.currentTime = Math.max(0, Imp.video.currentTime - 1 / 30); Imp.sync(); });
+$('fileFwd').addEventListener('click', () => { Imp.video.currentTime += 1 / 30; Imp.sync(); });
+$('btnExtract').addEventListener('click', () => Imp.extract());
+$('speedSelect').addEventListener('change', e => store('speed', e.target.value));
+
+/* ================= 解析 ================= */
+const Ana = {
+  shot: null, frames: null, idx: 0, cache: new Map(), mode: null,
+  canvas: $('frameCanvas'), ctx: $('frameCanvas').getContext('2d'),
+
+  async open(shot) {
+    this.shot = shot;
+    this.frames = await DB.getFrames(shot.id);
+    this.cache.forEach(b => b.close?.()); this.cache.clear();
+    this.canvas.width = shot.w; this.canvas.height = shot.h;
+    $('frameRange').max = this.frames.blobs.length - 1;
+    $('anaTitle').textContent = `${shot.club}　${new Date(shot.date).toLocaleString('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+    fillClubSelect($('anaClub'), shot.club);
+    $('spinInput').value = shot.spin;
+    $('scaleLen').value = shot.scaleLenCm;
+    this.setMode(null);
+    show('analysis');
+    await this.go(shot.impactIndex);
+    this.compute();
+  },
+
+  async bitmap(i) {
+    if (this.cache.has(i)) return this.cache.get(i);
+    const bmp = await createImageBitmap(this.frames.blobs[i]);
+    this.cache.set(i, bmp);
+    if (this.cache.size > 16) { const k = this.cache.keys().next().value; this.cache.get(k).close?.(); this.cache.delete(k); }
+    return bmp;
+  },
+
+  async go(i) {
+    i = Math.max(0, Math.min(this.frames.blobs.length - 1, i));
+    this.idx = i;
+    $('frameRange').value = i;
+    const bmp = await this.bitmap(i);
+    if (this.idx !== i) return;
+    this.ctx.drawImage(bmp, 0, 0, this.shot.w, this.shot.h);
+    this.drawMarks();
+    const dt = (this.frames.times[i] - this.frames.times[this.shot.impactIndex]) * 1000;
+    $('frameLabel').textContent = `${i + 1}/${this.frames.blobs.length}　インパクト${dt >= 0 ? '+' : ''}${dt.toFixed(1)} ms`;
+  },
+
+  drawMarks() {
+    const c = this.ctx, m = this.shot.marks, css = getComputedStyle(document.documentElement);
+    const col = (n) => css.getPropertyValue(n).trim();
+    const r = Math.max(6, this.shot.w / 90);
+    c.lineWidth = Math.max(2, this.shot.w / 400);
+    if (m.scale1 && m.scale2) {
+      c.strokeStyle = col('--mark-scale'); c.setLineDash([8, 6]);
+      c.beginPath(); c.moveTo(m.scale1.x, m.scale1.y); c.lineTo(m.scale2.x, m.scale2.y); c.stroke(); c.setLineDash([]);
+    }
+    const dot = (p, color, label) => {
+      if (!p) return;
+      const faded = p.frame != null && p.frame !== this.idx;
+      c.globalAlpha = faded ? 0.5 : 1;
+      c.strokeStyle = color; c.beginPath(); c.arc(p.x, p.y, r, 0, Math.PI * 2); c.stroke();
+      c.beginPath(); c.moveTo(p.x - r * 1.8, p.y); c.lineTo(p.x - r * 0.5, p.y); c.moveTo(p.x + r * 0.5, p.y); c.lineTo(p.x + r * 1.8, p.y); c.stroke();
+      c.fillStyle = color; c.font = `600 ${Math.round(r * 2)}px -apple-system, sans-serif`;
+      c.fillText(label, p.x + r * 1.4, p.y - r * 1.2);
+      c.globalAlpha = 1;
+    };
+    dot(m.scale1, col('--mark-scale'), '');
+    dot(m.scale2, col('--mark-scale'), '');
+    if (m.ballA && m.ballB) {
+      c.strokeStyle = '#ffffff'; c.globalAlpha = 0.6; c.beginPath(); c.moveTo(m.ballA.x, m.ballA.y); c.lineTo(m.ballB.x, m.ballB.y); c.stroke(); c.globalAlpha = 1;
+    }
+    dot(m.ballA, col('--mark-a'), '1');
+    dot(m.ballB, col('--mark-b'), '2');
+  },
+
+  setMode(mode) {
+    this.mode = mode;
+    $('viewer').classList.toggle('measuring', !!mode);
+    const hints = {
+      scale1: '基準の始点をタップしてください',
+      scale2: '基準の終点をタップしてください',
+      ballA: 'インパクト直後のボールの中心をタップしてください',
+      ballB: '数コマ後のボールの中心をタップしてください',
+    };
+    $('stepHint').textContent = mode ? hints[mode] : '計測する項目を選び、画像をタップしてください。指を離した位置で確定します。';
+    document.querySelectorAll('#markChips .chip').forEach(ch => {
+      ch.classList.toggle('on', ch.dataset.mark === mode);
+      ch.classList.toggle('done', !!(this.shot && this.shot.marks[ch.dataset.mark]));
+    });
+  },
+
+  toCanvas(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    return { x: (e.clientX - rect.left) / rect.width * this.shot.w, y: (e.clientY - rect.top) / rect.height * this.shot.h };
+  },
+
+  showLoupe(e) {
+    const p = this.toCanvas(e), L = $('loupe'), lc = $('loupeCanvas').getContext('2d');
+    L.hidden = false;
+    L.style.left = `${e.clientX - 66}px`;
+    L.style.top = `${e.clientY - 66 - 96}px`;
+    const zoom = 4, size = 132 / zoom * (this.shot.w / this.canvas.getBoundingClientRect().width);
+    lc.imageSmoothingEnabled = false;
+    lc.fillStyle = '#000'; lc.fillRect(0, 0, 132, 132);
+    lc.drawImage(this.canvas, p.x - size / 2, p.y - size / 2, size, size, 0, 0, 132, 132);
+    lc.strokeStyle = '#fff'; lc.lineWidth = 1;
+    lc.beginPath(); lc.moveTo(66, 50); lc.lineTo(66, 82); lc.moveTo(50, 66); lc.lineTo(82, 66); lc.stroke();
+  },
+
+  commit(e) {
+    $('loupe').hidden = true;
+    if (!this.mode) return;
+    const p = this.toCanvas(e);
+    const m = this.shot.marks;
+    if (this.mode.startsWith('scale')) m[this.mode] = { x: p.x, y: p.y };
+    else m[this.mode] = { x: p.x, y: p.y, frame: this.idx };
+    const order = ['scale1', 'scale2', 'ballA', 'ballB'];
+    const nextMode = order.find(k => !m[k]) || null;
+    if (this.mode.startsWith('scale') && m.scale1 && m.scale2) this.rememberScale();
+    this.setMode(nextMode);
+    this.go(this.idx);
+    this.compute(); this.save();
+  },
+
+  rememberScale() {
+    const m = this.shot.marks;
+    store('scale', { w: this.shot.w, p1: m.scale1, p2: m.scale2, lenCm: this.shot.scaleLenCm });
+  },
+
+  compute() {
+    const s = this.shot, m = s.marks, warn = [];
+    const set = (id, html) => { $(id).innerHTML = html; };
+    let res = null;
+    if (m.scale1 && m.scale2 && m.ballA && m.ballB) {
+      const pxPerM = Math.hypot(m.scale2.x - m.scale1.x, m.scale2.y - m.scale1.y) / (s.scaleLenCm / 100);
+      const dt = this.frames.times[m.ballB.frame] - this.frames.times[m.ballA.frame];
+      if (pxPerM < 5) warn.push('基準が短すぎます。もっと長いものを使ってください。');
+      if (dt <= 0) warn.push('ボール 2 はボール 1 より後のコマで指定してください。');
+      else {
+        const dx = m.ballB.x - m.ballA.x, dy = m.ballB.y - m.ballA.y;
+        const v = Math.hypot(dx, dy) / pxPerM / dt;
+        const launch = Math.atan2(-dy, Math.abs(dx)) * 180 / Math.PI;
+        const club = clubInfo(s.club);
+        const fl = simulateFlight(v, launch, s.spin);
+        res = { ballSpeed: v, launch, headSpeed: v / club.smash, carry: fl.carry, apex: fl.apex, pts: fl.pts, dt };
+        const realFps = 1 / Math.max(1e-6, dt / Math.max(1, Math.abs(m.ballB.frame - m.ballA.frame)));
+        if (realFps < 100) warn.push(`このショットは約${Math.round(realFps)}fpsです。コマ間でボールが大きく動くため、初速の誤差が大きくなります。`);
+        if (v > 95 || v < 5) warn.push('初速が現実的な範囲外です。基準の長さとタップ位置を確認してください。');
+        if (launch < -5 || launch > 60) warn.push('打ち出し角が不自然です。真横から撮れているか確認してください。');
+      }
+    }
+    s.result = res ? { ballSpeed: res.ballSpeed, launch: res.launch, headSpeed: res.headSpeed, carry: res.carry } : null;
+    if (res) {
+      set('rBall', `${res.ballSpeed.toFixed(1)}<small>m/s</small>`);
+      $('rBallSub').textContent = `${(res.ballSpeed * 3.6).toFixed(0)} km/h ・ ${(res.ballSpeed / 0.44704).toFixed(0)} mph`;
+      set('rLaunch', `${res.launch.toFixed(1)}<small>°</small>`);
+      set('rHead', `${res.headSpeed.toFixed(1)}<small>m/s</small>`);
+      $('rHeadSub').textContent = `ミート率 ${clubInfo(s.club).smash} として逆算`;
+      set('rCarry', `${(res.carry / YD).toFixed(0)}<small>yd</small>`);
+      $('rCarrySub').textContent = `${res.carry.toFixed(0)} m ・ 最高到達点 ${res.apex.toFixed(0)} m`;
+    } else {
+      ['rBall', 'rLaunch', 'rHead', 'rCarry'].forEach(id => set(id, '—'));
+      $('rBallSub').textContent = '基準とボール2点を指定すると計算します';
+      ['rHeadSub', 'rCarrySub'].forEach(id => { $(id).textContent = ''; });
+    }
+    $('anaWarn').hidden = !warn.length; $('anaWarn').textContent = warn.join(' ');
+    drawFlight(res);
+  },
+
+  save() { if (this.shot) DB.updateShot(this.shot).catch(() => toast('保存できませんでした')); },
+};
+
+function drawFlight(res) {
+  const cv = $('flightCanvas'), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const c = cv.getContext('2d'); c.scale(dpr, dpr); c.clearRect(0, 0, W, H);
+  const css = getComputedStyle(document.documentElement), col = n => css.getPropertyValue(n).trim();
+  const padL = 34, padB = 22, padT = 10, padR = 12;
+  const maxX = res ? Math.max(100, Math.ceil(res.carry / YD / 50) * 50) : 250;   // yd
+  const maxY = res ? Math.max(10, Math.ceil(res.apex / 10) * 10) : 30;          // m
+  const sx = x => padL + x / YD / maxX * (W - padL - padR);
+  const sy = y => H - padB - y / maxY * (H - padB - padT);
+  c.font = '11px -apple-system, sans-serif'; c.fillStyle = col('--muted'); c.strokeStyle = col('--line'); c.lineWidth = 1;
+  for (let yd = 0; yd <= maxX; yd += 50) {
+    const x = padL + yd / maxX * (W - padL - padR);
+    c.beginPath(); c.moveTo(x, padT); c.lineTo(x, H - padB); c.stroke();
+    const lastTick = yd + 50 > maxX;
+    c.textAlign = lastTick ? 'right' : 'center'; c.fillText(lastTick ? `${yd} yd` : `${yd}`, lastTick ? x + 4 : x, H - 6);
+  }
+  for (let m = 0; m <= maxY; m += maxY / 2) {
+    c.textAlign = 'right'; c.fillText(`${m}m`, padL - 4, sy(m) + 4);
+  }
+  if (!res) return;
+  c.strokeStyle = col('--accent'); c.lineWidth = 2.5; c.beginPath();
+  res.pts.forEach(([x, y], i) => i ? c.lineTo(sx(x), sy(y)) : c.moveTo(sx(x), sy(y)));
+  c.stroke();
+  c.fillStyle = col('--accent');
+  c.beginPath(); c.arc(sx(res.carry), sy(0), 4, 0, Math.PI * 2); c.fill();
+}
+
+const viewer = $('viewer');
+viewer.addEventListener('pointerdown', e => { if (Ana.mode) { e.preventDefault(); viewer.setPointerCapture(e.pointerId); Ana.showLoupe(e); } });
+viewer.addEventListener('pointermove', e => { if (Ana.mode && e.buttons) Ana.showLoupe(e); });
+viewer.addEventListener('pointerup', e => { if (Ana.mode) Ana.commit(e); });
+viewer.addEventListener('pointercancel', () => { $('loupe').hidden = true; });
+$('frameRange').addEventListener('input', e => Ana.go(Number(e.target.value)));
+$('framePrev').addEventListener('click', () => Ana.go(Ana.idx - 1));
+$('frameNext').addEventListener('click', () => Ana.go(Ana.idx + 1));
+$('btnSetImpact').addEventListener('click', () => { Ana.shot.impactIndex = Ana.idx; Ana.go(Ana.idx); Ana.save(); toast('インパクトのコマを更新しました'); });
+document.querySelectorAll('#markChips .chip').forEach(ch => ch.addEventListener('click', () => Ana.setMode(Ana.mode === ch.dataset.mark ? null : ch.dataset.mark)));
+$('scaleLen').addEventListener('change', e => {
+  const v = Number(e.target.value); if (!(v > 0)) return;
+  Ana.shot.scaleLenCm = v; if (Ana.shot.marks.scale1 && Ana.shot.marks.scale2) Ana.rememberScale();
+  Ana.compute(); Ana.save();
+});
+$('spinInput').addEventListener('change', e => { const v = Number(e.target.value); if (v > 0) { Ana.shot.spin = v; Ana.compute(); Ana.save(); } });
+$('anaClub').addEventListener('change', e => {
+  Ana.shot.club = e.target.value; Ana.shot.spin = clubInfo(e.target.value).spin; $('spinInput').value = Ana.shot.spin;
+  $('anaTitle').textContent = $('anaTitle').textContent.replace(/^\S+/, Ana.shot.club);
+  Ana.compute(); Ana.save();
+});
+$('btnBack').addEventListener('click', () => show('history'));
+let deleteArmed = false;
+$('btnDelete').addEventListener('click', async () => {
+  // 誤タップ防止のため2回押しで削除
+  if (!deleteArmed) { deleteArmed = true; $('btnDelete').textContent = 'もう一度押して削除'; setTimeout(() => { deleteArmed = false; $('btnDelete').textContent = '削除'; }, 3000); return; }
+  deleteArmed = false; $('btnDelete').textContent = '削除';
+  await DB.deleteShot(Ana.shot.id); toast('削除しました'); show('history');
+});
+
+/* ================= 履歴 ================= */
+const thumbURLs = [];
+async function renderHistory() {
+  let shots = [];
+  try { shots = await DB.listShots(); } catch (e) { toast('履歴を読み込めません（プライベートブラウズでは保存できません）'); }
+  thumbURLs.splice(0).forEach(u => URL.revokeObjectURL(u));
+  $('historyEmpty').hidden = shots.length > 0;
+
+  const byClub = new Map();
+  shots.filter(s => s.result).forEach(s => {
+    const a = byClub.get(s.club) || { n: 0, carry: 0, ball: 0 };
+    a.n++; a.carry += s.result.carry; a.ball += s.result.ballSpeed; byClub.set(s.club, a);
+  });
+  $('clubSummary').innerHTML = CLUBS.filter(c => byClub.has(c.name)).map(c => {
+    const a = byClub.get(c.name);
+    return `<div>${c.name}・${a.n}球<b>${(a.carry / a.n / YD).toFixed(0)} yd</b><span class="muted">初速 ${(a.ball / a.n).toFixed(1)} m/s</span></div>`;
+  }).join('');
+
+  const list = $('shotList'); list.innerHTML = '';
+  for (const s of shots) {
+    const b = document.createElement('button');
+    b.className = 'shot';
+    const url = s.thumb ? URL.createObjectURL(s.thumb) : '';
+    if (url) thumbURLs.push(url);
+    const d = new Date(s.date);
+    b.innerHTML = `<img alt="" src="${url}"><span class="meta"><b>${s.club}</b><span class="small muted">${d.toLocaleDateString('ja-JP')} ${d.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span><span class="small muted">${s.source === 'video' ? 'スロー動画' : '自動記録'}・約${Math.round(s.fps)}fps</span></span>` +
+      `<span class="vals">${s.result ? `${(s.result.carry / YD).toFixed(0)} yd<br><span class="muted">${s.result.ballSpeed.toFixed(1)} m/s</span>` : '<span class="muted">未計測</span>'}</span>`;
+    b.addEventListener('click', () => Ana.open(s));
+    list.appendChild(b);
+  }
+}
+
+/* ================= 起動 ================= */
+// カメラを使えない配信先（claude.ai など）では、動画の読み込みだけを使う
+if (window.SHOTLAB_VIDEO_ONLY) {
+  document.querySelector('nav.tabs button[data-view="live"]').hidden = true;
+  document.querySelector('nav.tabs').style.gridTemplateColumns = 'repeat(2, 1fr)';
+  show('import');
+}
+fillClubSelect($('clubSelect'), load('club', '7I'));
+fillClubSelect($('importClub'), load('club', '7I'));
+$('importClub').addEventListener('change', e => store('club', e.target.value));
+$('threshRange').value = load('thresh', -18);
+$('speedSelect').value = load('speed', '8');
+updateThresh();
+if (!navigator.mediaDevices?.getUserMedia) {
+  $('btnCamera').disabled = true;
+  $('liveNote').textContent = 'このページではカメラを使えません（https で開く必要があります）。「動画」タブのスロー動画読み込みは使えます。';
+}
+</script>
+
+</body></html>

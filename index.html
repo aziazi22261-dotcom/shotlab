@@ -161,6 +161,8 @@ details summary { cursor: pointer; font-weight: 600; }
     <button class="btn primary grow" id="btnCamera">カメラを開始</button>
     <button class="btn grow" id="btnArm" disabled>打球の自動記録 オフ</button>
   </div>
+  <div class="step-hint" id="liveStatus" role="status" hidden></div>
+  <button class="btn primary" id="btnMeasureLast" hidden>今のショットを計測する</button>
 
   <div class="panel">
     <div class="row">
@@ -520,14 +522,25 @@ const Live = {
   pending: null, savedCount: 0, wakeLock: null,
   PRE: 0.8, POST: 0.8, VIDEO_LAG: 0.05,
 
+  // iOS Safari は、タップの処理の中で作った AudioContext しか動かさない。
+  // カメラの許可を待つ前（await の前）に呼ぶこと
+  primeAudio() {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!this.audioCtx || this.audioCtx.state === 'closed') this.audioCtx = new Ctx();
+    this.audioCtx.resume().catch(() => {});
+  },
+
   async start() {
+    setLiveStatus('カメラとマイクを準備しています…');
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 240 } },
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
     } catch (e) {
-      toast(e.name === 'NotAllowedError' ? 'カメラとマイクを許可してください（設定 > Safari > カメラ/マイク）' : 'カメラを開始できません: ' + e.message);
+      setLiveStatus(e.name === 'NotAllowedError'
+        ? 'カメラとマイクが許可されていません。設定アプリ > Safari > カメラ／マイク を「許可」にして、ページを開き直してください。'
+        : 'カメラを開始できません: ' + e.message);
       return;
     }
     const vt = this.stream.getVideoTracks()[0];
@@ -545,14 +558,31 @@ const Live = {
     $('btnArm').disabled = false;
     this.startAudio();
     this.loop();
+    this.setArmed(true);   // カメラを開始したら、そのまま打球の自動記録を始める
+    this.checkAudio();
     try { this.wakeLock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+  },
+
+  // マイクが本当に動いているかを確かめ、止まっていれば次のタップで再開する
+  checkAudio() {
+    setTimeout(() => {
+      if (!this.stream) return;
+      if (this.audioCtx && this.audioCtx.state === 'running' && this.audioFrames > 0) {
+        setLiveStatus('準備できました。打つと自動で記録します（打球音で検出）。');
+      } else {
+        setLiveStatus('マイクが止まっています。画面のどこかを1回タップしてください。');
+        const resume = () => { this.audioCtx?.resume().catch(() => {}); this.checkAudio(); };
+        document.addEventListener('pointerdown', resume, { once: true, capture: true });
+      }
+    }, 1200);
   },
 
   stop() {
     this.setArmed(false);
     this.stream?.getTracks().forEach(t => t.stop());
     this.stream = null; this.video.srcObject = null;
-    this.audioCtx?.close(); this.audioCtx = null;
+    this.audioCtx?.close(); this.audioCtx = null; this.audioFrames = 0;
+    setLiveStatus('');
     this.ring = []; this.ringCount = 0;
     this.wakeLock?.release?.(); this.wakeLock = null;
     $('liveEmpty').hidden = false; $('liveHud').hidden = true;
@@ -608,9 +638,9 @@ const Live = {
   },
 
   startAudio() {
-    const Ctx = window.AudioContext || window.webkitAudioContext;
-    const ctx = this.audioCtx = new Ctx();
-    ctx.resume();
+    if (!this.audioCtx || this.audioCtx.state === 'closed') this.primeAudio();
+    const ctx = this.audioCtx;
+    this.audioFrames = 0;
     const src = ctx.createMediaStreamSource(this.stream);
     const proc = ctx.createScriptProcessor(1024, 1, 1);
     const mute = ctx.createGain(); mute.gain.value = 0;
@@ -620,6 +650,7 @@ const Live = {
     let lastMeter = 0;
     proc.onaudioprocess = (e) => {
       const x = e.inputBuffer.getChannelData(0);
+      this.audioFrames++;
       const now = performance.now() / 1000;
       const t0 = now - x.length / ctx.sampleRate;
       if (now - lastMeter > 0.05) {
@@ -669,10 +700,13 @@ const Live = {
       fps: frames.length / Math.max(times[times.length - 1], 1e-3), impactIndex, thumb: blobs[impactIndex],
     });
     await DB.saveShot(shot, { blobs, times });
+    this.lastShot = shot;
+    $('btnMeasureLast').hidden = false;
+    $('btnMeasureLast').textContent = `今のショット（${p.club}）を計測する`;
     this.savedCount++;
     $('hudShots').textContent = `${this.savedCount}球`;
     navigator.vibrate?.(60);
-    toast(`${p.club} を記録しました（履歴で計測できます）`);
+    toast(`${p.club} を記録しました`);
   },
 };
 
@@ -690,8 +724,16 @@ function updateThresh() {
   store('thresh', v);
 }
 
-$('btnCamera').addEventListener('click', () => Live.stream ? Live.stop() : Live.start());
-$('btnArm').addEventListener('click', () => Live.setArmed(!Live.armed));
+function setLiveStatus(msg) {
+  const el = $('liveStatus'); el.textContent = msg; el.hidden = !msg;
+}
+$('btnCamera').addEventListener('click', () => {
+  if (Live.stream) { Live.stop(); return; }
+  Live.primeAudio();   // await より前、タップの処理の中で
+  Live.start();
+});
+$('btnMeasureLast').addEventListener('click', () => { if (Live.lastShot) { Live.stop(); Ana.open(Live.lastShot); } });
+$('btnArm').addEventListener('click', () => { Live.audioCtx?.resume().catch(() => {}); Live.setArmed(!Live.armed); });
 $('btnManual').addEventListener('click', () => Live.manual());
 $('threshRange').addEventListener('input', updateThresh);
 $('clubSelect').addEventListener('change', e => store('club', e.target.value));

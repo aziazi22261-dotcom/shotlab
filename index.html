@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="data:,"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Shot Lab</title>
 <style>
 /* Layout: one column on a phone, each tab is a full-height tool screen; camera and frame canvases run edge to edge inside a 16px gutter */
@@ -265,6 +265,7 @@ details summary { cursor: pointer; font-weight: 600; }
 
   <div class="panel" id="sidePanel">
     <div class="step-hint" id="stepHint">計測する項目を選び、画像をタップしてください。指を離した位置で確定します。</div>
+    <button class="btn primary" id="btnAutoSide">ボールを自動検出</button>
     <div class="chips" id="markChips">
       <button class="chip" data-mark="scale1"><span class="dot" style="background:var(--mark-scale)"></span>基準 始点</button>
       <button class="chip" data-mark="scale2"><span class="dot" style="background:var(--mark-scale)"></span>基準 終点</button>
@@ -293,6 +294,7 @@ details summary { cursor: pointer; font-weight: 600; }
 
   <div class="panel" id="rearPanel" hidden>
     <div class="step-hint" id="rearHint">計測する項目を選び、画像をタップしてください。</div>
+    <button class="btn primary" id="btnAutoRear">ボールを自動検出</button>
     <div class="chips" id="rearChips">
       <button class="chip" data-mark="rball0"><span class="dot" style="background:var(--mark-a)"></span>ボール（打つ前）</button>
       <button class="chip" data-mark="rtarget"><span class="dot" style="background:var(--mark-scale)"></span>目標</button>
@@ -890,6 +892,9 @@ const Ana = {
     show('analysis');
     await this.go(shot.impactIndex);
     this.compute();
+    // ボールが未入力なら、開いた直後に自動検出を試す（失敗したら手動タップに切り替わる）
+    const need = shot.view === 'rear' ? (!shot.marks.rball0 || !shot.marks.rball1) : (!shot.marks.ballA || !shot.marks.ballB);
+    if (need) this.autoDetect(true);
   },
 
   async bitmap(i) {
@@ -1039,6 +1044,173 @@ const Ana = {
     return null;
   },
 
+  /* ================= ボールの自動検出 =================
+     インパクト直前のコマを背景として差分を取り、動いた塊（成分）を抽出する。
+     全コマに同じ位置で残る塊は「ボールがあった場所（静止ボールが消えた跡）」、
+     コマごとに直線上を進む塊をボールの軌跡とみなす。クラブや体は
+     大きさ・形（面積、縦横比、充填率）で除外する。完全な自動ではなく、
+     見つけた候補を置くところまでを行い、ずれはタップで直せる。 */
+
+  // コマを縮小して輝度配列にする（検出は最大幅320pxで行い、iPhoneでも速くする）
+  async lumFrame(i, pw, ph) {
+    const bmp = await this.bitmap(i);
+    const c = document.createElement('canvas'); c.width = pw; c.height = ph;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(bmp, 0, 0, pw, ph);
+    const d = ctx.getImageData(0, 0, pw, ph).data;
+    const out = new Float32Array(pw * ph);
+    for (let p = 0; p < pw * ph; p++) out[p] = 0.299 * d[p * 4] + 0.587 * d[p * 4 + 1] + 0.114 * d[p * 4 + 2];
+    return out;
+  },
+
+  // 2つの輝度配列の差分から、ボールらしい塊のリストを返す（座標は縮小画像のpx）
+  diffComponents(cur, ref, pw, ph) {
+    const bin = new Uint8Array(pw * ph);
+    for (let p = 0; p < pw * ph; p++) bin[p] = Math.abs(cur[p] - ref[p]) > 30 ? 1 : 0;
+    const seen = new Uint8Array(pw * ph);
+    const maxArea = Math.max(400, pw * ph * 0.008);
+    const comps = [];
+    const stack = [];
+    for (let s = 0; s < pw * ph; s++) {
+      if (!bin[s] || seen[s]) continue;
+      let area = 0, sx = 0, sy = 0, minX = pw, maxX = 0, minY = ph, maxY = 0;
+      stack.length = 0; stack.push(s); seen[s] = 1;
+      while (stack.length) {
+        const q = stack.pop(), qx = q % pw, qy = (q / pw) | 0;
+        area++; sx += qx; sy += qy;
+        if (qx < minX) minX = qx; if (qx > maxX) maxX = qx;
+        if (qy < minY) minY = qy; if (qy > maxY) maxY = qy;
+        if (qx > 0 && bin[q - 1] && !seen[q - 1]) { seen[q - 1] = 1; stack.push(q - 1); }
+        if (qx < pw - 1 && bin[q + 1] && !seen[q + 1]) { seen[q + 1] = 1; stack.push(q + 1); }
+        if (qy > 0 && bin[q - pw] && !seen[q - pw]) { seen[q - pw] = 1; stack.push(q - pw); }
+        if (qy < ph - 1 && bin[q + pw] && !seen[q + pw]) { seen[q + pw] = 1; stack.push(q + pw); }
+      }
+      const bw = maxX - minX + 1, bh = maxY - minY + 1;
+      if (area < 6 || area > maxArea) continue;                    // 小さすぎ・大きすぎ（クラブ全体や体）は除外
+      if (bw < 2 || bh < 2 || bw > pw * 0.18 || bh > ph * 0.25) continue;
+      const asp = bw / bh;
+      if (asp < 0.35 || asp > 2.8) continue;                       // 細長いシャフトなどは除外
+      if (area / (bw * bh) < 0.3) continue;                        // 充填率が低いものは除外
+      comps.push({ x: sx / area, y: sy / area, area, bw, bh });
+    }
+    return comps;
+  },
+
+  // 軌跡を探す。戻り値 { origin:{x,y}|null, points:[{x,y,frame}] }（座標は元の画像px）、失敗時は null
+  async detectTrajectory() {
+    const s = this.shot, n = this.frames.blobs.length;
+    const pw = Math.min(320, s.w), ph = Math.max(2, Math.round(pw * s.h / s.w));
+    const kx = s.w / pw, ky = s.h / ph;
+    const refIdx = Math.max(0, Math.min(n - 1, s.impactIndex - 1));
+    const ref = await this.lumFrame(refIdx, pw, ph);
+    const start = s.impactIndex + 1, end = Math.min(n - 1, s.impactIndex + 12);
+    if (end - start < 2) return null;
+    const perFrame = [];
+    for (let i = start; i <= end; i++) {
+      const cur = await this.lumFrame(i, pw, ph);
+      perFrame.push({ frame: i, comps: this.diffComponents(cur, ref, pw, ph) });
+    }
+    // 全コマにほぼ同じ位置で残る塊 = 静止ボールが消えた跡（原点）
+    const clusters = [];
+    for (const { frame, comps } of perFrame) for (const c of comps) {
+      let cl = clusters.find(k => Math.hypot(k.x - c.x, k.y - c.y) < 7);
+      if (!cl) { cl = { x: c.x, y: c.y, area: c.area, frames: new Set() }; clusters.push(cl); }
+      cl.frames.add(frame);
+      cl.x = cl.x * 0.7 + c.x * 0.3; cl.y = cl.y * 0.7 + c.y * 0.3; cl.area = cl.area * 0.7 + c.area * 0.3;
+    }
+    const need = Math.max(3, Math.ceil(perFrame.length * 0.55));
+    const still = clusters.filter(k => k.frames.size >= need);
+    still.sort((a, b) => b.frames.size - a.frames.size || a.area - b.area);
+    const origin = still.length ? { x: still[0].x * kx, y: still[0].y * ky } : null;
+    // 動いている塊だけを残す
+    for (const pf of perFrame) pf.comps = pf.comps.filter(c => !still.some(k => Math.hypot(k.x - c.x, k.y - c.y) < 9));
+    // 序盤の候補→終盤の候補の直線に、最も多くのコマの候補が乗る組み合わせを軌跡とする
+    const withComps = perFrame.filter(pf => pf.comps.length);
+    if (withComps.length < 3) return null;
+    const early = withComps.slice(0, 3), late = withComps.slice(-3);
+    let best = null;
+    for (const ef of early) for (const e of ef.comps) for (const lf of late) for (const l of lf.comps) {
+      if (lf.frame < ef.frame + 2) continue;
+      const dx = l.x - e.x, dy = l.y - e.y, dist = Math.hypot(dx, dy);
+      if (dist < 18) continue;
+      const ux = dx / dist, uy = dy / dist, tol = Math.max(7, dist * 0.08);
+      const pts = []; let prevProj = -Infinity, perpSum = 0;
+      for (const pf of perFrame) {
+        let chosen = null, chosenPerp = Infinity, chosenProj = 0;
+        for (const c of pf.comps) {
+          const px = c.x - e.x, py = c.y - e.y;
+          const proj = px * ux + py * uy, perp = Math.abs(px * uy - py * ux);
+          if (proj < -5 || proj > dist + 10 || perp >= tol || proj < prevProj - 2) continue;
+          if (perp < chosenPerp) { chosen = c; chosenPerp = perp; chosenProj = proj; }
+        }
+        if (chosen) { pts.push({ x: chosen.x * kx, y: chosen.y * ky, frame: pf.frame }); prevProj = chosenProj; perpSum += chosenPerp; }
+      }
+      if (pts.length < 3) continue;
+      const score = pts.length * 100 + dist - perpSum;
+      if (!best || score > best.score) best = { score, points: pts };
+    }
+    if (!best) return null;
+    return { origin, refIdx, points: best.points };
+  },
+
+  // ボール 1 / 2（真横）または 打つ前 / 飛行中（後方）を自動で置く
+  async autoDetect(auto = false) {
+    if (this._detecting || !this.frames) return false;
+    this._detecting = true;
+    const marksAtStart = JSON.stringify(this.shot.marks);
+    const hintEl = this.shot.view === 'rear' ? $('rearHint') : $('stepHint');
+    const oldHint = hintEl.textContent;
+    hintEl.textContent = 'ボールを探しています…';
+    try {
+      const found = await this.detectTrajectory();
+      if (!found || found.points.length < 2) throw new Error('not found');
+      const s = this.shot, m = s.marks;
+      const A = found.points[0], B = found.points[found.points.length - 1];
+      if (B.frame - A.frame < 2) throw new Error('not found');
+      // 自動実行のときだけ：検出中にユーザーが操作を始めた（項目を選択した／タップで入力した）ら、結果は適用せず手動を優先する
+      if (auto && (this.mode || JSON.stringify(s.marks) !== marksAtStart)) { hintEl.textContent = oldHint; return false; }
+      if (s.view === 'rear') {
+        if (found.origin) m.rball0 = { x: found.origin.x, y: found.origin.y, frame: found.refIdx };
+        m.rball1 = { x: B.x, y: B.y, frame: B.frame };
+        for (const k of ['rball0', 'rball1']) {
+          const mk = m[k]; if (!mk) continue;
+          mk.r = Math.max(2, s.w / 120);
+          const r = await this.estimateRadius(mk.frame, mk.x, mk.y);
+          if (r) mk.r = r;
+        }
+        this.syncRadius();
+        this.setMode(m.rtarget ? null : 'rtarget');
+        hintEl.textContent = 'ボールを自動検出しました。目標はタップで指定してください。ずれているボールはタップで直せます。';
+        await this.go(B.frame);
+      } else {
+        m.ballA = { x: A.x, y: A.y, frame: A.frame };
+        m.ballB = { x: B.x, y: B.y, frame: B.frame };
+        let scaleNote = '';
+        if (found.origin && !m.scale1 && !m.scale2 && !(s.autoPxPerM > 0)) {
+          const r = await this.estimateRadius(found.refIdx, found.origin.x, found.origin.y);
+          if (r && r >= 2) {
+            // 基準マークは使わず、換算値だけを保存する（スティックを置けばそちらが優先される）
+            s.autoPxPerM = (r * 2) / 0.04267;
+            scaleNote = '基準はボールの直径（42.7mm）から自動計算しました。スティックがある場合はそちらが正確です。';
+          }
+        }
+        this.setMode(null);
+        hintEl.textContent = `ボールを自動検出しました（${A.frame + 1}コマ目と${B.frame + 1}コマ目）。ずれている所はタップで直せます。${scaleNote}`;
+        await this.go(A.frame);
+      }
+      this.compute(); this.save();
+      if (!auto) toast('ボールを自動検出しました');
+      return true;
+    } catch (e) {
+      hintEl.textContent = auto ? 'ボールを自動で見つけられませんでした。項目を選んでタップしてください。' : oldHint;
+      if (!auto) toast('ボールを自動検出できませんでした。手動でタップしてください');
+      this.setMode(this.shot.view === 'rear' ? 'rball0' : 'ballA');
+      return false;
+    } finally {
+      this._detecting = false;
+    }
+  },
+
   toCanvas(e) {
     const rect = this.canvas.getBoundingClientRect();
     return { x: (e.clientX - rect.left) / rect.width * this.shot.w, y: (e.clientY - rect.top) / rect.height * this.shot.h };
@@ -1094,8 +1266,11 @@ const Ana = {
     const s = this.shot, m = s.marks, warn = [];
     const set = (id, html) => { $(id).innerHTML = html; };
     let res = null;
-    if (m.scale1 && m.scale2 && m.ballA && m.ballB) {
-      const pxPerM = Math.hypot(m.scale2.x - m.scale1.x, m.scale2.y - m.scale1.y) / (s.scaleLenCm / 100);
+    // 基準はスティック（scale1/2）が優先。なければ自動検出が入れた「ボールの直径からの換算」を使う
+    const pxPerM = (m.scale1 && m.scale2)
+      ? Math.hypot(m.scale2.x - m.scale1.x, m.scale2.y - m.scale1.y) / (s.scaleLenCm / 100)
+      : (s.autoPxPerM > 0 ? s.autoPxPerM : null);
+    if (pxPerM && m.ballA && m.ballB) {
       const dt = this.frames.times[m.ballB.frame] - this.frames.times[m.ballA.frame];
       if (pxPerM < 5) warn.push('基準が短すぎます。もっと長いものを使ってください。');
       if (dt <= 0) warn.push('ボール 2 はボール 1 より後のコマで指定してください。');
@@ -1123,7 +1298,7 @@ const Ana = {
       $('rCarrySub').textContent = `${res.carry.toFixed(0)} m ・ 最高到達点 ${res.apex.toFixed(0)} m`;
     } else {
       ['rBall', 'rLaunch', 'rHead', 'rCarry'].forEach(id => set(id, '—'));
-      $('rBallSub').textContent = '基準とボール2点を指定すると計算します';
+      $('rBallSub').textContent = 'ボール2点と基準（自動検出のボール直径からの計算でも可）を指定すると計算します';
       ['rHeadSub', 'rCarrySub'].forEach(id => { $(id).textContent = ''; });
     }
     $('anaWarn').hidden = !warn.length; $('anaWarn').textContent = warn.join(' ');
@@ -1250,6 +1425,8 @@ $('frameRange').addEventListener('input', e => Ana.go(Number(e.target.value)));
 $('framePrev').addEventListener('click', () => Ana.go(Ana.idx - 1));
 $('frameNext').addEventListener('click', () => Ana.go(Ana.idx + 1));
 $('btnSetImpact').addEventListener('click', () => { Ana.shot.impactIndex = Ana.idx; Ana.go(Ana.idx); Ana.save(); toast('インパクトのコマを更新しました'); });
+$('btnAutoSide').addEventListener('click', () => Ana.autoDetect(false));
+$('btnAutoRear').addEventListener('click', () => Ana.autoDetect(false));
 document.querySelectorAll('#markChips .chip, #rearChips .chip').forEach(ch => ch.addEventListener('click', () => Ana.setMode(Ana.mode === ch.dataset.mark ? null : ch.dataset.mark)));
 document.querySelectorAll('#viewChips .chip').forEach(ch => ch.addEventListener('click', () => {
   if (Ana.shot.view === ch.dataset.viewMode) return;

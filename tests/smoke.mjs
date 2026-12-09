@@ -69,6 +69,33 @@ const r = await page.evaluate(() => Ana.shot.result);
 check('真横 初速', r && Math.abs(r.ballSpeed - 50) < 0.5, r ? `${r.ballSpeed.toFixed(2)} m/s` : '結果なし');
 check('真横 打ち出し角', r && Math.abs(r.launch - 15) < 0.5, r ? `${r.launch.toFixed(2)}°` : '');
 
+// --- 1b. ボールの自動検出（合成映像、基準なし。ボールの直径から基準も自動で入れる） ---
+// ボールの半径は 200px/m での実物大（42.7mm → 直径 8.5px）に合わせる
+await page.evaluate(async () => {
+  const W = 640, H = 360, pxPerM = 200, v = 50, ang = 15 * Math.PI / 180, fps = 240;
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  const blobs = [], times = [];
+  for (let i = 0; i < 30; i++) {
+    g.fillStyle = '#365c45'; g.fillRect(0, 0, W, H);
+    const t = Math.max(0, (i - 10) / fps);
+    g.fillStyle = '#fff'; g.beginPath();
+    g.arc(120 + v * Math.cos(ang) * t * pxPerM, 300 - v * Math.sin(ang) * t * pxPerM, 4.3, 0, 7); g.fill();
+    blobs.push(await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9))); times.push(i / fps);
+  }
+  localStorage.removeItem('scale');
+  const shot = newShot({ club: 'Dr', source: 'video', peakDB: null, w: W, h: H, fps, impactIndex: 10, thumb: blobs[10] });
+  shot.view = 'side'; shot.marks.scale1 = null; shot.marks.scale2 = null;
+  await DB.saveShot(shot, { blobs, times });
+  await Ana.open(shot);   // 開くと自動検出が走る
+});
+let autoOk = true;
+try { await page.waitForFunction(() => !Ana._detecting && Ana.shot.result, null, { timeout: 20000 }); } catch (e) { autoOk = false; }
+const ar = await page.evaluate(() => ({ result: Ana.shot.result, marks: Ana.shot.marks, autoPxPerM: Ana.shot.autoPxPerM }));
+check('自動検出 ボール1・2を配置', autoOk && !!ar.marks.ballA && !!ar.marks.ballB, ar.marks.ballA ? `frame ${ar.marks.ballA.frame}→${ar.marks.ballB.frame}` : '未配置');
+check('自動検出 初速', autoOk && ar.result && Math.abs(ar.result.ballSpeed - 50) < 3, ar.result ? `${ar.result.ballSpeed.toFixed(2)} m/s` : '結果なし');
+check('自動検出 打ち出し角', autoOk && ar.result && Math.abs(ar.result.launch - 15) < 2, ar.result ? `${ar.result.launch.toFixed(2)}°` : '');
+check('自動検出 基準はボールの直径', autoOk && ar.autoPxPerM > 170 && ar.autoPxPerM < 230, `${ar.autoPxPerM ? ar.autoPxPerM.toFixed(0) : '?'} px/m（正解 200）`);
+
 // --- 3. 撮影タブ（偽カメラ・偽マイク。Chromium の偽マイクは定期的にビープ音を出すので自動記録される） ---
 await page.click('nav.tabs button[data-view="live"]');
 await page.click('#btnCamera');

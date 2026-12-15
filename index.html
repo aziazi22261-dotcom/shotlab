@@ -112,6 +112,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 .live-result { border-color: var(--accent); }
 .live-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .live-metrics:empty { display: none; }
+.live-summary { font-weight: 700; }
+.live-summary:empty { display: none; }
 .live-metric { padding: 9px 10px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 1px; min-width: 0; }
 .live-metric span { color: var(--muted); font-size: 12px; }
 .live-metric b { font: 700 22px/1.15 var(--font-num); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -187,14 +189,15 @@ details summary { cursor: pointer; font-weight: 600; }
   </div>
 
   <div class="row">
-    <button class="btn primary grow" id="btnCamera">カメラを開始</button>
-    <button class="btn grow" id="btnArm" disabled>打球の自動記録 オフ</button>
+    <button class="btn primary grow" id="btnCamera">測定をはじめる</button>
+    <button class="btn grow" id="btnArm" disabled>自動記録 オフ</button>
   </div>
   <div class="step-hint" id="setupHint">置き方：ボールの真横1.5〜2m、iPhone横向き・三脚固定。基準スティックがあると正確です。</div>
   <div class="step-hint" id="liveStatus" role="status" hidden></div>
   <div class="panel live-result" id="liveResult" hidden aria-live="polite">
     <div class="row"><h3 class="grow" id="liveResultTitle">自動測定中…</h3><span class="small muted" id="liveResultMeta"></span></div>
     <div class="live-metrics" id="liveResultMetrics"></div>
+    <div class="live-summary" id="liveResultSummary"></div>
     <p class="note" id="liveResultNote"></p>
   </div>
   <button class="btn primary" id="btnMeasureLast" hidden>今のショットを計測する</button>
@@ -204,23 +207,26 @@ details summary { cursor: pointer; font-weight: 600; }
       <label class="field grow">番手
         <select id="clubSelect"></select>
       </label>
-      <button class="btn grow" id="btnManual" disabled>今の瞬間を記録</button>
+      <button class="btn grow" id="btnManual" disabled>手動で記録</button>
     </div>
     <div class="row">
-      <label class="field grow">撮影位置
+      <label class="field grow">測りたいもの
         <select class="view-select">
-          <option value="side">真横（初速・打ち出し角・キャリー）</option>
-          <option value="rear">後方（左右の打ち出し方向）</option>
+          <option value="side">距離・初速（真横から）</option>
+          <option value="rear">方向（真後ろから）</option>
         </select>
       </label>
     </div>
-    <div class="field">マイク入力（赤線を超える音を打球とみなします）
-      <div class="meter" id="meter"><i id="meterBar"></i><b id="meterThresh"></b></div>
-    </div>
-    <label class="field">検出感度 <span class="num" id="threshLabel">-18 dB</span>
-      <input type="range" id="threshRange" min="-40" max="-3" step="1" value="-18">
-    </label>
-    <p class="note" id="liveNote">ブラウザのカメラは最大60fps前後です。初速を正確に測るなら「動画」タブで、iPhoneのカメラアプリの<b>スロー（240fps）</b>で撮った動画を読み込んでください。</p>
+    <details>
+      <summary>うまく記録できないとき（検出感度）</summary>
+      <div class="field">マイク入力（赤線を超える音を打球とみなします）
+        <div class="meter" id="meter"><i id="meterBar"></i><b id="meterThresh"></b></div>
+      </div>
+      <label class="field">検出感度 <span class="num" id="threshLabel">-18 dB</span>
+        <input type="range" id="threshRange" min="-40" max="-3" step="1" value="-18">
+      </label>
+      <p class="note" id="liveNote">ブラウザのカメラは最大60fps前後なので、ライブ撮影は目安です。より正確に測るなら「動画」タブで、iPhoneのカメラアプリの<b>スロー（240fps）</b>で撮った動画を読み込んでください。</p>
+    </details>
   </div>
 </section>
 
@@ -228,7 +234,7 @@ details summary { cursor: pointer; font-weight: 600; }
 <section id="view-import" class="wrap" hidden>
   <div class="panel">
     <h2>スロー動画から計測</h2>
-    <p class="note">カメラアプリの「スロー」で撮影します。初速やキャリーは<b>ボールの真横</b>から、左右の打ち出し方向は<b>ボールの真後ろ</b>から撮ります。写真ライブラリから動画を選び、インパクトの少し前まで送ってから「この前後を切り出す」を押してください。</p>
+    <p class="note">距離・初速は<b>ボールの真横</b>、方向は<b>ボールの真後ろ</b>から240fpsスローで撮ります。動画を選んでインパクトの少し前まで送り、「この前後を切り出す」を押すと自動測定します。</p>
     <label class="btn primary" for="fileInput">動画を選ぶ</label>
     <input type="file" id="fileInput" accept="video/*" hidden>
   </div>
@@ -252,10 +258,10 @@ details summary { cursor: pointer; font-weight: 600; }
         <p class="note">写真アプリのスロー動画は、スロー部分が引き伸ばされた状態で読み込まれます。240fpsで撮ったなら 1/8 を選んでください。</p>
         <div class="row">
           <label class="field grow">番手 <select id="importClub"></select></label>
-          <label class="field grow">撮影位置
+          <label class="field grow">測りたいもの
         <select class="view-select">
-          <option value="side">真横（初速・打ち出し角・キャリー）</option>
-          <option value="rear">後方（左右の打ち出し方向）</option>
+          <option value="side">距離・初速（真横から）</option>
+          <option value="rear">方向（真後ろから）</option>
         </select>
       </label>
         </div>
@@ -294,8 +300,8 @@ details summary { cursor: pointer; font-weight: 600; }
   </div>
 
   <div class="chips" id="viewChips">
-    <button class="chip" data-view-mode="side">真横で計測</button>
-    <button class="chip" data-view-mode="rear">後方で計測（左右の方向）</button>
+    <button class="chip" data-view-mode="side">距離・初速（真横）</button>
+    <button class="chip" data-view-mode="rear">方向（後方）</button>
   </div>
 
   <div class="panel" id="sidePanel">
@@ -540,6 +546,22 @@ function simulateFlight(v0, launchDeg, rpm) {
   return { carry: x, apex, time: t, pts };
 }
 
+// 数値を「目安」としてどこまで信用してよいかを、撮影条件から大まかに示す
+function measurementConfidence(shot, outcome = {}) {
+  if (!shot.result) return '';
+  const warn = outcome.warn || [];
+  if (shot.view === 'rear') {
+    if (shot.fps >= 180 && !shot.marks.rtarget?.auto && !warn.length) return '目安の確からしさ：高め';
+    if (shot.fps >= 60 && warn.length <= 1) return '目安の確からしさ：中くらい';
+    return '目安の確からしさ：低め（撮り方を確認）';
+  }
+  const scale = outcome.scaleSource ||
+    (shot.marks.scale1 && shot.marks.scale2 ? 'stick' : shot.autoPxPerM > 0 ? 'ball' : 'none');
+  if (shot.fps >= 180 && scale === 'stick' && !warn.length) return '目安の確からしさ：高め';
+  if (shot.fps >= 100 && scale !== 'none') return '目安の確からしさ：中くらい';
+  return '目安の確からしさ：低め（240fpsスローがおすすめ）';
+}
+
 /* ================= タブ ================= */
 const views = { live: $('view-live'), import: $('view-import'), history: $('view-history'), analysis: $('view-analysis') };
 function show(name) {
@@ -556,7 +578,7 @@ document.querySelectorAll('nav.tabs button').forEach(b => b.addEventListener('cl
 const Live = {
   stream: null, video: $('liveVideo'), audioCtx: null, detector: null, armed: false,
   ring: [], ringHead: 0, ringCount: 0, fw: 640, fh: 360, fpsEst: 0, lastT: 0,
-  pending: null, savedCount: 0, wakeLock: null, lastShot: null, measureQueue: Promise.resolve(), measuringIds: new Set(),
+  pending: null, savedCount: 0, wakeLock: null, lastShot: null, measureQueue: Promise.resolve(), measuringIds: new Set(), sessionStartedAt: 0,
   PRE: 0.8, POST: 0.8, VIDEO_LAG: 0.05,
 
   // iOS Safari は、タップの処理の中で作った AudioContext しか動かさない。
@@ -590,9 +612,10 @@ const Live = {
     this.fh = Math.round(this.fw * (st.height || 720) / (st.width || 1280));
     this.allocRing(Math.min(150, Math.ceil(fps * (this.PRE + this.POST + 0.6))));
     $('hudFormat').textContent = `${st.width || '?'}×${st.height || '?'} 設定${Math.round(fps)}fps`;
+    this.sessionStartedAt = Date.now(); this.savedCount = 0; $('hudShots').textContent = '0球';
     $('liveEmpty').hidden = true; $('liveHud').hidden = false;
     updateCameraGuide();
-    $('btnCamera').textContent = 'カメラを停止';
+    $('btnCamera').textContent = '測定を止める';
     $('btnArm').disabled = false;
     this.startAudio();
     this.loop();
@@ -624,7 +647,7 @@ const Live = {
     this.ring = []; this.ringCount = 0;
     this.wakeLock?.release?.(); this.wakeLock = null;
     $('liveEmpty').hidden = false; $('liveHud').hidden = true; $('cameraGuide').hidden = true;
-    $('btnCamera').textContent = 'カメラを開始';
+    $('btnCamera').textContent = '測定をはじめる';
     $('btnArm').disabled = true;
   },
 
@@ -705,7 +728,7 @@ const Live = {
     this.armed = on;
     if (this.detector) { this.detector.bg = 1e-6; this.detector.last = -Infinity; }
     const b = $('btnArm');
-    b.textContent = on ? '打球の自動記録 オン' : '打球の自動記録 オフ';
+    b.textContent = on ? '自動記録 オン' : '自動記録 オフ';
     b.classList.toggle('active', on);
     $('recDot').hidden = !on;
     $('btnManual').disabled = !on;
@@ -760,6 +783,7 @@ const Live = {
     $('liveResultTitle').textContent = `${shot.club} 自動測定中…`;
     $('liveResultMeta').textContent = `約${Math.round(shot.fps)}fps`;
     $('liveResultMetrics').innerHTML = '';
+    $('liveResultSummary').textContent = '';
     $('liveResultNote').textContent = 'カメラはそのままです。次のショットも続けて打てます。';
   },
 
@@ -773,42 +797,67 @@ const Live = {
       this.measuringIds.delete(shot.id);
     }
     if (this.lastShot !== shot) return;
-    this.showLiveResult(shot, outcome);
+    const summary = await this.sessionSummary(shot);
+    if (this.lastShot !== shot) return;
+    this.showLiveResult(shot, outcome, summary);
     $('btnMeasureLast').disabled = false;
     $('btnMeasureLast').textContent = `今のショット（${shot.club}）の詳細・修正`;
   },
 
-  showLiveResult(shot, outcome) {
+  // 1球の数値はぶれるので、同じ番手・同じ向きの直近5球までの平均も出す
+  async sessionSummary(shot) {
+    try {
+      const since = this.sessionStartedAt || shot.date - 30 * 60 * 1000;
+      const shots = (await DB.listShots())
+        .filter(x => x.date >= since && x.club === shot.club && x.view === shot.view && x.result && x.result.view === shot.view)
+        .slice(0, 5);
+      if (shots.length < 2) return shot.result ? '同じ番手で3球ほど打つと、今回の平均も出ます。' : '';
+      if (shot.view === 'rear') {
+        const dirs = shots.map(x => x.result.dir);
+        const mean = dirs.reduce((a, b) => a + b, 0) / dirs.length;
+        const sd = Math.sqrt(dirs.reduce((a, b) => a + (b - mean) ** 2, 0) / (dirs.length - 1));
+        return `今回平均（${shots.length}球）：${fmtDir(mean)}・ばらつき ±${sd.toFixed(1)}°`;
+      }
+      const carry = shots.reduce((a, x) => a + x.result.carry, 0) / shots.length;
+      const speed = shots.reduce((a, x) => a + x.result.ballSpeed, 0) / shots.length;
+      return `今回平均（${shots.length}球）：${(carry / YD).toFixed(0)} yd・初速 ${speed.toFixed(1)} m/s`;
+    } catch (e) {
+      return '';
+    }
+  },
+
+  showLiveResult(shot, outcome, summary = '') {
     const r = shot.result;
     $('liveResult').hidden = false;
     $('liveResultMeta').textContent = `約${Math.round(shot.fps)}fps`;
+    $('liveResultSummary').textContent = summary;
     const metric = (label, value, unit = '') =>
       `<div class="live-metric"><span>${label}</span><b>${value}${unit ? `<small> ${unit}</small>` : ''}</b></div>`;
     if (r && r.view === 'rear') {
-      $('liveResultTitle').textContent = `${shot.club} 自動測定`;
+      $('liveResultTitle').textContent = `${shot.club} 方向の目安`;
       $('liveResultMetrics').innerHTML =
         metric('左右の方向', fmtDir(r.dir)) +
         metric('初速（参考）', r.ballSpeed ? r.ballSpeed.toFixed(1) : '—', r.ballSpeed ? 'm/s' : '') +
         metric('打ち出し角（参考）', r.launch.toFixed(1), '°');
-      $('liveResultNote').textContent = '後方撮影の自動測定です。目標やボールの円がずれていたら、詳細画面で直せます。';
+      $('liveResultNote').textContent = `${measurementConfidence(shot, outcome)}。${shot.marks.rtarget?.auto ? '目標は画面中央として計算しました。' : ''}ずれていたら詳細画面で直せます。`;
       return;
     }
     if (r) {
-      $('liveResultTitle').textContent = `${shot.club} 自動測定`;
+      $('liveResultTitle').textContent = `${shot.club} 距離の目安`;
       $('liveResultMetrics').innerHTML =
         metric('ボール初速', r.ballSpeed.toFixed(1), 'm/s') +
         metric('打ち出し角', r.launch.toFixed(1), '°') +
         metric('キャリー推定', (r.carry / YD).toFixed(0), 'yd');
-      $('liveResultNote').textContent = shot.fps < 100
-        ? 'ライブ撮影はコマ数が少ないため参考値です。正確に測るなら240fpsスロー動画を読み込んでください。'
-        : '自動検出の結果です。ボールの位置がずれていたら、詳細画面で直せます。';
+      $('liveResultNote').textContent = `${measurementConfidence(shot, outcome)}。` + (shot.fps < 100
+        ? 'ライブ撮影はコマ数が少ないため、距離は大まかな目安です。240fpsスロー動画の方が安定します。'
+        : 'ボールの位置がずれていたら、詳細画面で直せます。');
       return;
     }
     $('liveResultTitle').textContent = '自動測定できませんでした';
     $('liveResultMetrics').innerHTML = '';
     $('liveResultNote').textContent = outcome && outcome.detected
       ? (shot.view === 'rear'
-        ? 'ボールは見つかりましたが、計算には目標の位置が必要です。詳細画面で目標をタップしてください。'
+        ? 'ボールは見つかりましたが、方向を計算できませんでした。詳細画面で目標とボールの円を確認してください。'
         : 'ボールは見つかりましたが、基準を決められませんでした。詳細画面で基準を指定してください。')
       : (shot.fps < 100
         ? 'ライブ撮影ではボールが写るコマが少なく、自動検出できませんでした。正確な測定は240fpsスロー動画、または詳細画面の手動タップでできます。'
@@ -840,11 +889,11 @@ function updateCameraGuide() {
   guide.dataset.view = rear ? 'rear' : 'side';
   guide.hidden = !Live.stream;
   $('guideLabel').textContent = rear
-    ? '後方：ボールと目標を中央の線へ'
+    ? '後方：ボールと目標を中央の線へ（目標は自動）'
     : '真横：ボールを円へ、飛ぶ方向に余白を';
   $('setupHint').textContent = rear
-    ? '置き方：ボールの真後ろ1〜2m。ボールと目標が画面中央の線に並ぶよう、iPhone横向き・三脚固定。'
-    : '置き方：ボールの真横1.5〜2m、iPhone横向き・三脚固定。基準スティックがあると正確です。';
+    ? '置き方：ボールの真後ろ1〜2m。ボールと目標が画面中央の線に並ぶよう、iPhone横向き・三脚固定。目標は画面中央として自動計算します。'
+    : '置き方：ボールの真横1.5〜2m、iPhone横向き・三脚固定。基準スティックがなくても測れますが、あると安定します。';
 }
 $('btnCamera').addEventListener('click', () => {
   if (Live.stream) { Live.stop(); return; }
@@ -868,14 +917,16 @@ function newShot({ club, source, peakDB, w, h, fps, impactIndex, thumb, view }) 
   return {
     id: uid(), date: Date.now(), club, source, peakDB, w, h, fps, impactIndex, thumb,
     marks: { scale1: sc ? sc.p1 : null, scale2: sc ? sc.p2 : null, ballA: null, ballB: null,
-      rball0: null, rtarget: defaultTarget(w), rball1: null },
+      rball0: null, rtarget: defaultTarget(w, h), rball1: null },
     scaleLenCm: sc ? sc.lenCm : 100, spin: clubInfo(club).spin, result: null,
     view: view || load('view', 'side'), lens: load('lens', '1x'),
   };
 }
-function defaultTarget(w) {
+function defaultTarget(w, h) {
   const t = load('rearTarget', null);
-  return t && t.w === w ? { x: t.x, y: t.y } : null;
+  if (t && t.w === w) return { x: t.x, y: t.y };
+  // 後方ガイドどおりボールと目標を中央の線に合わせれば、目標は画面中央として自動計算できる
+  return { x: w / 2, y: h * 0.35, auto: true };
 }
 // 撮影位置の選択（撮影タブと動画タブで共通）
 function syncViewSelects(v) { document.querySelectorAll('.view-select').forEach(el => { el.value = v; }); }
@@ -1138,6 +1189,7 @@ async function applyBallDetection(shot, frames, found) {
   const m = shot.marks;
   const A = found.points[0], B = found.points[found.points.length - 1];
   let scaleNote = '';
+  let scaleSource = shot.view === 'rear' ? 'rear' : (m.scale1 && m.scale2 ? 'stick' : shot.autoPxPerM > 0 ? 'ball' : 'none');
   if (shot.view === 'rear') {
     if (found.origin) m.rball0 = { x: found.origin.x, y: found.origin.y, frame: found.refIdx };
     m.rball1 = { x: B.x, y: B.y, frame: B.frame };
@@ -1155,11 +1207,12 @@ async function applyBallDetection(shot, frames, found) {
       if (r && r >= 2) {
         // 基準マークは使わず、換算値だけを保存する（スティックを置けばそちらが優先される）
         shot.autoPxPerM = (r * 2) / 0.04267;
+        scaleSource = 'ball';
         scaleNote = '基準はボールの直径（42.7mm）から自動計算しました。スティックがある場合はそちらが正確です。';
       }
     }
   }
-  return { A, B, scaleNote };
+  return { A, B, scaleNote, scaleSource, points: found.points.length };
 }
 
 function calculateSideResult(shot, frames) {
@@ -1241,17 +1294,21 @@ async function autoMeasureShot(shot, frames) {
   const m = shot.marks;
   const need = shot.view === 'rear' ? (!m.rball0 || !m.rball1) : (!m.ballA || !m.ballB);
   let detected = !need;
+  let scaleSource = shot.view === 'rear' ? 'rear' : (m.scale1 && m.scale2 ? 'stick' : shot.autoPxPerM > 0 ? 'ball' : 'none');
+  let points = 0;
   if (need) {
     const found = await detectBallTrajectory(shot, frames);
     if (!found || found.points.length < 2 || found.points[found.points.length - 1].frame - found.points[0].frame < 2) {
-      return { ok: false, detected: false, warn: [] };
+      return { ok: false, detected: false, warn: [], scaleSource, points };
     }
-    await applyBallDetection(shot, frames, found);
+    const applied = await applyBallDetection(shot, frames, found);
+    scaleSource = applied.scaleSource;
+    points = applied.points;
     detected = true;
   }
   const calc = calculateShotResult(shot, frames);
   await DB.updateShot(shot);
-  return { ok: !!shot.result, detected, warn: calc.warn };
+  return { ok: !!shot.result, detected, warn: calc.warn, scaleSource, points };
 }
 
 /* ================= 解析 ================= */
@@ -1274,7 +1331,7 @@ const Ana = {
     $('scaleLen').value = shot.scaleLenCm;
     // 以前の記録には後方用の項目がないので補う
     shot.view = shot.view || 'side'; shot.lens = shot.lens || '1x';
-    for (const k of ['rball0', 'rtarget', 'rball1']) if (!(k in shot.marks)) shot.marks[k] = k === 'rtarget' ? defaultTarget(shot.w) : null;
+    for (const k of ['rball0', 'rtarget', 'rball1']) if (!(k in shot.marks) || (k === 'rtarget' && !shot.marks[k])) shot.marks[k] = k === 'rtarget' ? defaultTarget(shot.w, shot.h) : null;
     $('lensSelect').value = shot.lens;
     this.applyView();
     this.setMode(null);
@@ -1343,7 +1400,7 @@ const Ana = {
     if (m.rball0 && m.rball1) {
       c.strokeStyle = '#ffffff'; c.globalAlpha = 0.6; c.beginPath(); c.moveTo(m.rball0.x, m.rball0.y); c.lineTo(m.rball1.x, m.rball1.y); c.stroke(); c.globalAlpha = 1;
     }
-    dot(m.rtarget, col('--mark-scale'), '目標');
+    dot(m.rtarget, col('--mark-scale'), m.rtarget?.auto ? '目標（中央）' : '目標');
     for (const [k, color, label] of [['rball0', col('--mark-a'), '前'], ['rball1', col('--mark-b'), '後']]) {
       const b = m[k]; if (!b) continue;
       dot(b, color, label);
@@ -1441,8 +1498,10 @@ const Ana = {
       const applied = await applyBallDetection(shot, this.frames, found);
       if (shot.view === 'rear') {
         this.syncRadius();
-        this.setMode(shot.marks.rtarget ? null : 'rtarget');
-        hintEl.textContent = 'ボールを自動検出しました。目標はタップで指定してください。ずれているボールはタップで直せます。';
+        this.setMode(null);
+        hintEl.textContent = shot.marks.rtarget?.auto
+          ? 'ボールを自動検出しました。目標は画面中央として計算しています。ずれていたら「目標」を選んでタップしてください。'
+          : 'ボールを自動検出しました。ずれている所はタップで直せます。';
         await this.go(B.frame);
       } else {
         this.setMode(null);

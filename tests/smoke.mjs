@@ -32,6 +32,17 @@ check('撮影ガイド 後方の置き方', await page.evaluate(() =>
   document.getElementById('cameraGuide').dataset.view === 'rear' &&
   document.getElementById('setupHint').textContent.includes('真後ろ1〜2m')));
 await page.selectOption('#view-live .view-select', 'side');
+const rearDefault = await page.evaluate(() => {
+  localStorage.removeItem('rearTarget');
+  const shot = newShot({ club: '7I', source: 'live', peakDB: null, w: 640, h: 360, fps: 60, impactIndex: 10, thumb: null, view: 'rear' });
+  return shot.marks.rtarget;
+});
+check('後方 目標は画面中央を自動設定', rearDefault.auto && rearDefault.x === 320 && Math.abs(rearDefault.y - 126) < 1, JSON.stringify(rearDefault));
+const confidence = await page.evaluate(() => ({
+  low: measurementConfidence({ view: 'side', fps: 60, marks: {}, autoPxPerM: 200, result: { view: 'side' } }, { warn: ['fps'], scaleSource: 'ball' }),
+  high: measurementConfidence({ view: 'side', fps: 240, marks: { scale1: {}, scale2: {} }, result: { view: 'side' } }, { warn: [], scaleSource: 'stick' }),
+}));
+check('目安の確からしさ表示', confidence.low.includes('低め') && confidence.high.includes('高め'), JSON.stringify(confidence));
 
 // --- 2. 弾道計算 ---
 const flight = await page.evaluate(() => {
@@ -113,6 +124,13 @@ const bg = await page.evaluate(async () => {
 });
 check('自動測定 画面を開かずに結果まで', bg.out.ok && bg.result && Math.abs(bg.result.ballSpeed - 50) < 3,
   bg.result ? `${bg.result.ballSpeed.toFixed(2)} m/s / ${(bg.result.carry / 0.9144).toFixed(0)} yd` : '結果なし');
+const summary = await page.evaluate(async () => {
+  Live.sessionStartedAt = Ana.shot.date - 1;
+  await DB.saveShot({ id: uid(), date: Ana.shot.date + 1, club: Ana.shot.club, view: 'side',
+    result: { view: 'side', ballSpeed: 48, launch: 15, headSpeed: 32, carry: 140 } });
+  return Live.sessionSummary(Ana.shot);
+});
+check('今回平均を表示', summary.includes('今回平均（2球）'), summary);
 
 // --- 3. 撮影タブ（偽カメラ・偽マイク。Chromium の偽マイクは定期的にビープ音を出すので自動記録される） ---
 await page.click('nav.tabs button[data-view="live"]');

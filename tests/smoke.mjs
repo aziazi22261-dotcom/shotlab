@@ -5,7 +5,7 @@
 // 確認すること：
 //   1. 真横の計測：50 m/s・15° で動く合成ボールを実際にタップし、初速と角度がその値になる
 //   2. 弾道計算：PGAツアー平均（TrackMan）のキャリーと ±3% 以内
-//   3. 撮影タブ：カメラ開始 → マイク稼働 → 自動記録オン → 記録 → 計測画面
+//   3. 撮影タブ：撮影ガイド → カメラ開始 → マイク稼働 → 自動記録オン → 記録 → 自動測定の結果表示 → 計測画面
 import { chromium } from 'playwright';
 
 const URL = process.env.SHOTLAB_URL || 'http://localhost:8765/index.html';
@@ -24,6 +24,14 @@ const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} 
 await page.goto(URL);
 await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} });
 await page.reload();
+
+// --- 0. 撮影ガイド（真横 / 後方で案内が切り替わる） ---
+check('撮影ガイド 真横の置き方', (await page.locator('#setupHint').textContent()).includes('真横1.5〜2m'));
+await page.selectOption('#view-live .view-select', 'rear');
+check('撮影ガイド 後方の置き方', await page.evaluate(() =>
+  document.getElementById('cameraGuide').dataset.view === 'rear' &&
+  document.getElementById('setupHint').textContent.includes('真後ろ1〜2m')));
+await page.selectOption('#view-live .view-select', 'side');
 
 // --- 2. 弾道計算 ---
 const flight = await page.evaluate(() => {
@@ -96,16 +104,43 @@ check('自動検出 初速', autoOk && ar.result && Math.abs(ar.result.ballSpeed
 check('自動検出 打ち出し角', autoOk && ar.result && Math.abs(ar.result.launch - 15) < 2, ar.result ? `${ar.result.launch.toFixed(2)}°` : '');
 check('自動検出 基準はボールの直径', autoOk && ar.autoPxPerM > 170 && ar.autoPxPerM < 230, `${ar.autoPxPerM ? ar.autoPxPerM.toFixed(0) : '?'} px/m（正解 200）`);
 
+// --- 1c. 解析画面を開かずに自動測定（ライブ撮影で打球直後に使う経路） ---
+const bg = await page.evaluate(async () => {
+  const shot = Ana.shot, frames = Ana.frames;
+  shot.marks.ballA = null; shot.marks.ballB = null; shot.autoPxPerM = null; shot.result = null;
+  const out = await autoMeasureShot(shot, frames);
+  return { out, result: shot.result };
+});
+check('自動測定 画面を開かずに結果まで', bg.out.ok && bg.result && Math.abs(bg.result.ballSpeed - 50) < 3,
+  bg.result ? `${bg.result.ballSpeed.toFixed(2)} m/s / ${(bg.result.carry / 0.9144).toFixed(0)} yd` : '結果なし');
+
 // --- 3. 撮影タブ（偽カメラ・偽マイク。Chromium の偽マイクは定期的にビープ音を出すので自動記録される） ---
 await page.click('nav.tabs button[data-view="live"]');
 await page.click('#btnCamera');
 await page.waitForTimeout(2000);
-const live = await page.evaluate(() => ({ state: Live.audioCtx?.state, frames: Live.audioFrames, armed: Live.armed }));
+const live = await page.evaluate(() => ({
+  state: Live.audioCtx?.state, frames: Live.audioFrames, armed: Live.armed,
+  guide: !document.getElementById('cameraGuide').hidden,
+}));
 check('撮影 マイク稼働', live.state === 'running' && live.frames > 0, JSON.stringify(live));
 check('撮影 自動記録オン', live.armed);
+check('撮影 ガイド表示', live.guide);
 let recorded = true;
 try { await page.waitForSelector('#btnMeasureLast:not([hidden])', { timeout: 15000 }); } catch (e) { recorded = false; }
 check('撮影 打球を記録', recorded);
+let autoResultShown = false;
+if (recorded) {
+  try {
+    await page.waitForFunction(() => {
+      const box = document.getElementById('liveResult');
+      const title = document.getElementById('liveResultTitle').textContent;
+      return !box.hidden && title && !title.includes('自動測定中');
+    }, null, { timeout: 20000 });
+    autoResultShown = true;
+  } catch (e) {}
+}
+check('撮影 打球後に自動測定の結果表示', autoResultShown,
+  autoResultShown ? await page.locator('#liveResultTitle').textContent() : '表示なし');
 if (recorded) {
   await page.click('#btnMeasureLast'); await page.waitForTimeout(800);
   check('撮影 → 計測画面', await page.evaluate(() => !document.getElementById('view-analysis').hidden && Ana.frames.blobs.length > 3));
